@@ -115,54 +115,6 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
         self.assertIn('VEX_NATIVE_REQUIRE_DEVELOPER_ID="${VEX_NATIVE_REQUIRE_DEVELOPER_ID}"', internal)
         self.assertIn('if [[ "${VEX_NATIVE_BUILD_PKG:-1}" == "1" ]]', internal)
 
-    def test_internal_release_preserves_production_preflight_flags(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            checkout = Path(temp_dir) / "checkout"
-            scripts = checkout / "scripts"
-            pkg_dir = checkout / "macos-native" / "build" / "pkg"
-            scripts.mkdir(parents=True)
-            pkg_dir.mkdir(parents=True)
-            shutil.copy2(ROOT / "scripts" / "build_native_macos_internal_release.sh", scripts)
-            for name in (
-                "build_native_macos_app.sh",
-                "build_native_macos_pkg.sh",
-                "build_native_macos_sparkle_release.sh",
-            ):
-                path = scripts / name
-                path.write_text("#!/usr/bin/env bash\nset -euo pipefail\n")
-                path.chmod(0o755)
-            (pkg_dir / "fixture.pkg").write_bytes(b"fixture")
-            preflight = scripts / "native_macos_production_preflight.sh"
-            preflight.write_text(
-                "#!/usr/bin/env bash\nset -euo pipefail\n"
-                "printf '%s|%s|%s|%s\\n' \"$VEX_NATIVE_PRODUCTION\" "
-                "\"$VEX_NATIVE_REQUIRE_DEVELOPER_ID\" \"$VEX_NATIVE_DISTRIBUTION_MODE\" "
-                "\"$VEX_NATIVE_SIGNING_MODE\" "
-                '> \"$CAPTURE_PATH\"\n'
-            )
-            preflight.chmod(0o755)
-            capture = checkout / "captured.txt"
-            env = os.environ.copy()
-            env.update(
-                VEX_NATIVE_VERSION="9.9.9",
-                VEX_NATIVE_BUILD="999",
-                VEX_NATIVE_PRODUCTION="1",
-                VEX_NATIVE_REQUIRE_DEVELOPER_ID="0",
-                VEX_NATIVE_DISTRIBUTION_MODE="self-signed",
-                VEX_NATIVE_SIGNING_MODE="self-signed",
-                VEX_NATIVE_BUILD_PKG="0",
-                CAPTURE_PATH=str(capture),
-            )
-            subprocess.run(
-                ["bash", str(scripts / "build_native_macos_internal_release.sh")],
-                check=True,
-                cwd=checkout,
-                env=env,
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(capture.read_text(), "1|0|self-signed|self-signed\n")
-
     def test_local_release_cache_keeps_mutable_sources_worktree_local(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             checkout = Path(temp_dir) / "checkout"

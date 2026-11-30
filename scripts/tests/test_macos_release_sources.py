@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -69,6 +70,72 @@ class SourceGateTest(unittest.TestCase):
         for value in ("main", "HEAD", "1" * 7, "A" * 40, "1" * 40 + "\n"):
             with self.subTest(pin=value), self.assertRaises(ValueError):
                 self.verify(VEX_VPN_SOURCE_COMMIT=value)
+
+
+class InternalReleaseTest(unittest.TestCase):
+    def test_internal_release_preserves_production_preflight_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            checkout = Path(temp_dir) / "checkout"
+            scripts = checkout / "scripts"
+            pkg_dir = checkout / "macos-native" / "build" / "pkg"
+            scripts.mkdir(parents=True)
+            pkg_dir.mkdir(parents=True)
+            shutil.copy2(Path(__file__).resolve().parents[1] / "build_native_macos_internal_release.sh", scripts)
+            (scripts / "test_macos_packaged_resources.py").write_text("")
+            for name in (
+                "build_native_macos_app.sh",
+                "build_native_macos_pkg.sh",
+                "build_native_macos_sparkle_release.sh",
+            ):
+                path = scripts / name
+                path.write_text(
+                    "#!/usr/bin/env bash\nset -euo pipefail\n"
+                    'printf "%s %s\\n" "${0##*/}" "$*" >> "$CALLS_PATH"\n'
+                    + ('bash "$(dirname "$0")/build_native_macos_app.sh"\n'
+                       if name == "build_native_macos_sparkle_release.sh" else "")
+                )
+                path.chmod(0o755)
+            (pkg_dir / "fixture.pkg").write_bytes(b"fixture")
+            preflight = scripts / "native_macos_production_preflight.sh"
+            preflight.write_text(
+                "#!/usr/bin/env bash\nset -euo pipefail\n"
+                "printf '%s|%s|%s|%s\\n' \"$VEX_NATIVE_PRODUCTION\" "
+                "\"$VEX_NATIVE_REQUIRE_DEVELOPER_ID\" \"$VEX_NATIVE_DISTRIBUTION_MODE\" "
+                "\"$VEX_NATIVE_SIGNING_MODE\" "
+                '> \"$CAPTURE_PATH\"\n'
+            )
+            preflight.chmod(0o755)
+            capture = checkout / "captured.txt"
+            calls = checkout / "calls.txt"
+            env = os.environ.copy()
+            env.update(
+                VEX_NATIVE_VERSION="9.9.9",
+                VEX_NATIVE_BUILD="999",
+                VEX_NATIVE_PRODUCTION="1",
+                VEX_NATIVE_REQUIRE_DEVELOPER_ID="0",
+                VEX_NATIVE_DISTRIBUTION_MODE="self-signed",
+                VEX_NATIVE_SIGNING_MODE="self-signed",
+                VEX_NATIVE_BUILD_PKG="0",
+                CAPTURE_PATH=str(capture),
+                CALLS_PATH=str(calls),
+            )
+            for build_pkg in ("0", "1"):
+                with self.subTest(build_pkg=build_pkg):
+                    calls.write_text("")
+                    subprocess.run(
+                        ["bash", str(scripts / "build_native_macos_internal_release.sh")],
+                        check=True,
+                        cwd=checkout,
+                        env=env | {"VEX_NATIVE_BUILD_PKG": build_pkg},
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(capture.read_text(), "1|0|self-signed|self-signed\n")
+                    self.assertEqual(calls.read_text().splitlines(), [
+                        "build_native_macos_sparkle_release.sh ",
+                        "build_native_macos_app.sh ",
+                        *(["build_native_macos_pkg.sh --reuse-built-app"] if build_pkg == "1" else []),
+                    ])
 
 
 if __name__ == "__main__":

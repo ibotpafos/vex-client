@@ -37,6 +37,10 @@ public releases remain unchanged; this change is not a new client version.
    Android signed candidates and tagged releases run assembly and the native
    debug unit suites in one Gradle invocation. A failure in either task stops
    the run before the APK is uploaded.
+   The native macOS internal release builds one app bundle for the Sparkle
+   archive. When a PKG is requested, the packager reuses that app after checking
+   its signature, version and build. Standalone PKG builds still build their
+   own app.
    Existing releases are never clobbered, deleted or retagged; platform releases
    do not compete for GitHub global Latest.
    Inspect the unpublished draft through the CLI's authenticated lookup and its

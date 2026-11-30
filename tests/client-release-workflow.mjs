@@ -31,6 +31,9 @@ function check(workflow) {
   const receiptGate = workflow.jobs.publish.steps.find(s => s.name === 'Website receipt gate');
   assert.ok(receiptGate.run.includes('timeout=1200'));
   assert.ok(receiptGate.run.includes('--timeout-seconds "$timeout"'));
+  const androidBuild = workflow.jobs.android.steps.find(s => s.env?.ANDROID_RELEASE_KEYSTORE_BASE64);
+  assert.match(androidBuild.run, /^npm run android:release -- --no-daemon :app:testDebugUnitTest$/m);
+  assert.doesNotMatch(androidBuild.run, /\.\/gradlew/);
   const r8 = workflow.jobs.android.steps.find(s => s.name === 'Bind separately retained R8 mapping to the signed APK');
   assert.ok(r8);
   assert.ok(r8.run.includes("node -e 'process.stdout.write(require(\"./dist/android/release-manifest.json\").updater)'"));

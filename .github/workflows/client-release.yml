@@ -146,8 +146,7 @@ jobs:
           bash scripts/verify_android_signing_secret.sh cc569dfaa4c2c82379669b7c13606eb268cc3eba90a9c88e20a2d4500daf8470
           python3 -c 'import base64,os; open(os.environ["VEX_UPLOAD_STORE_FILE"],"wb").write(base64.b64decode(os.environ["ANDROID_RELEASE_KEYSTORE_BASE64"],validate=True))'
           export EXPO_PUBLIC_SENTRY_RELEASE="vex-android@${{ needs.prepare.outputs.version }}+${{ needs.prepare.outputs.build }}"
-          npm run android:release -- --no-daemon
-          (cd android && ./gradlew :app:testDebugUnitTest --no-daemon)
+          npm run android:release -- --no-daemon :app:testDebugUnitTest
       - name: Bind separately retained R8 mapping to the signed APK
         env:
           RELEASE_SOURCE_COMMIT: ${{ needs.prepare.outputs.source_commit }}

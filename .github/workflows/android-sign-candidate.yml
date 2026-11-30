@@ -168,8 +168,7 @@ jobs:
           bash scripts/verify_android_signing_secret.sh cc569dfaa4c2c82379669b7c13606eb268cc3eba90a9c88e20a2d4500daf8470
           python3 -c 'import base64,os; open(os.environ["VEX_UPLOAD_STORE_FILE"],"wb").write(base64.b64decode(os.environ["ANDROID_RELEASE_KEYSTORE_BASE64"],validate=True))'
           export EXPO_PUBLIC_SENTRY_RELEASE="vex-android@$(node -p "require('./versions.json').android.version")+$(node -p "require('./app.json').expo.android.versionCode")"
-          npm run android:release -- --no-daemon
-          (cd android && ./gradlew :app:testDebugUnitTest --no-daemon)
+          npm run android:release -- --no-daemon :app:testDebugUnitTest
           apk="dist/android/$(node -p 'require("./dist/android/release-manifest.json").updater')"
           apksigner verify --verbose --print-certs "$apk" > "${apk}.verified-signature.txt"
           grep -Fxq "Signer #1 certificate SHA-256 digest: cc569dfaa4c2c82379669b7c13606eb268cc3eba90a9c88e20a2d4500daf8470" "${apk}.verified-signature.txt"

@@ -34,6 +34,9 @@ public releases remain unchanged; this change is not a new client version.
 5. Builders verify production Android signer/package/ABI and the existing native
    macOS certificate/Sparkle contract. Uploaded assets are draft-only until every
    GitHub asset digest matches; official provenance attestations accompany them.
+   Android signed candidates and tagged releases run assembly and the native
+   debug unit suites in one Gradle invocation. A failure in either task stops
+   the run before the APK is uploaded.
    Existing releases are never clobbered, deleted or retagged; platform releases
    do not compete for GitHub global Latest.
    Inspect the unpublished draft through the CLI's authenticated lookup and its

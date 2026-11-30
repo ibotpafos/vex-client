@@ -105,11 +105,13 @@ Explicit protocol choices never switch protocols. Existing per-attempt startup
 and verification deadlines are unchanged; this consolidation adds no retries.
 
 The inert native/API fixtures in `tests/session-vpn-operation-race.test.cjs` and
-`tests/automatic-vpn-transport.test.cjs` exercise the production hook, ordering,
-exhaustion, cancellation and manual-selection boundaries. They do not establish
-physical Wi-Fi recovery, DNS/HTTPS, backgrounding, per-app routing, or leak
-protection acceptance. The [device acceptance gap](../verification/android-fallback-placement-2026-11-05.md#remaining-physical-gate)
-remains open before changing retry defaults or declaring device acceptance.
+`tests/automatic-vpn-transport.test.cjs` exercise the production hook, including
+refreshing the manually selected location before moving to a fallback.
+`native-routing/data_plane_test.go` verifies that HTTPS started before a network
+change cannot establish readiness and that a fresh DNS and HTTPS probe succeeds
+through the simulated tunnel without a direct socket or DNS request.
+The [physical device checks](../verification/android-fallback-placement-2026-11-05.md#remaining-physical-gate)
+cover Wi-Fi recovery, DNS/HTTPS, backgrounding, per-app routing and leak protection.
 
 ## Compatibility and acceptance
 

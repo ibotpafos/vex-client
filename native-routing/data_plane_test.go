@@ -147,7 +147,15 @@ func TestDataPlaneIndependentServiceFallbackStillUsesSelectedPeer(t *testing.T) 
 
 func TestDataPlaneNetworkRetiredDuringHTTPResponse(t *testing.T) {
 	ready := make(chan struct{})
-	r, trust, _ := dataPlaneFixture(t, false, "", 0, func() { close(ready) })
+	release := make(chan struct{})
+	defer close(release)
+	var requests atomic.Int32
+	r, trust, physical := dataPlaneFixture(t, false, "ip=8.8.4.4\n", 200, func() {
+		if requests.Add(1) == 1 {
+			close(ready)
+			<-release
+		}
+	})
 	ctx, cancel := context.WithTimeout(r.underlyingContext(), 10*time.Second)
 	defer cancel()
 	result := make(chan int, 1)
@@ -165,6 +173,14 @@ func TestDataPlaneNetworkRetiredDuringHTTPResponse(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("network cancellation did not stop HTTP")
+	}
+	fresh, cancelFresh := context.WithTimeout(r.underlyingContext(), 10*time.Second)
+	defer cancelFresh()
+	if got := r.verifyDataPlane(fresh, isolatedDataPlaneTargets, trust); got != DataPlaneVerified {
+		t.Fatalf("fresh DNS and HTTPS did not recover: %d", got)
+	}
+	if physical.Load() != 0 {
+		t.Fatal("network recovery escaped the selected peer")
 	}
 }
 

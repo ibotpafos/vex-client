@@ -485,27 +485,12 @@ export function useVpnConnectionFlow({
     }
 
     try {
-      if (!connected) {
-        // A lost issuance reply is not permission to issue on another location.
-        const freshProfile = await resolveProfileOrSkipMissing(() => resolveCurrentProfile(profileLocationId, {
-          forceRefresh: true,
-          preferCached: false,
-          requestPermission: false,
-        }));
-        if (freshProfile) {
-          try {
-            connected = await connectCurrentProfile(freshProfile);
-          } catch (error) {
-            lastConnectError = error;
-            if (!isVpnTransportFallbackError(error)) throw error;
-          }
-        }
-      }
-
-      const fallbackLocations = profileResolutionOrder(profileLocationId, protocolLocations)
-        .filter((location) => location.id !== profileLocationId);
-      for (const location of fallbackLocations) {
+      // Refresh the current placement once, then each ordered alternate once.
+      const recoveryLocations = [{ id: profileLocationId }, ...profileResolutionOrder(profileLocationId, protocolLocations)
+        .filter((location) => location.id !== profileLocationId)];
+      for (const location of recoveryLocations) {
         if (connected?.status.state === 'connected') break;
+        // A lost issuance reply is not permission to issue on another location.
         const fallbackProfile = await resolveProfileOrSkipMissing(() => resolveCurrentProfile(location.id, {
           forceRefresh: true,
           preferCached: false,

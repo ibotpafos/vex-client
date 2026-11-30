@@ -80,6 +80,37 @@ reject client-owned AWG devices. TCP-specific enrollment must not weaken that
 guard. Neither credentials nor full connection configurations belong in logs,
 diagnostic samples, commits or public release descriptions.
 
+## Connection fallback ordering
+
+`useVpnConnectionFlow` owns the serial connection budget. Each supplied profile
+uses only its signed endpoint and the existing bounded Android dynamic-route
+choices; a late policy can add unseen relay endpoints without repeating one.
+Native admission, session/operation cancellation, and timeout failures keep their
+existing fail-closed behavior.
+
+For an explicit transport preference, the initial cached/profile attempt is
+followed by one fresh profile for the same location, then one fresh profile for
+each remaining selectable location in catalog order. One recovery loop owns
+that order. Every recovery request disables cached preference and permission
+acquisition; only a missing target (404) can be skipped. Shared API failures stop
+recovery, and exhausted native attempts run the existing failed-tunnel cleanup.
+
+Automatic transport selection keeps its separate, smaller budget: one attempt
+per eligible protocol, last verified protocol first (otherwise AmneziaWG), and
+at most one alternate protocol. A verified live tunnel is retained. When Android
+Auto has only AmneziaWG available, it may instead try one alternate location,
+only for automatic location selection without a requested location. A settled
+native stop is required before alternate placement or protocol issuance.
+Explicit protocol choices never switch protocols. Existing per-attempt startup
+and verification deadlines are unchanged; this consolidation adds no retries.
+
+The inert native/API fixtures in `tests/session-vpn-operation-race.test.cjs` and
+`tests/automatic-vpn-transport.test.cjs` exercise the production hook, ordering,
+exhaustion, cancellation and manual-selection boundaries. They do not establish
+physical Wi-Fi recovery, DNS/HTTPS, backgrounding, per-app routing, or leak
+protection acceptance. The [device acceptance gap](../verification/android-fallback-placement-2026-11-05.md#remaining-physical-gate)
+remains open before changing retry defaults or declaring device acceptance.
+
 ## Compatibility and acceptance
 
 Old native binaries lack `connectVless`; they keep the AmneziaWG UI/path.

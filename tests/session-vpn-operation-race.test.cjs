@@ -192,6 +192,25 @@ test('failed cross-location placement confirmation cannot activate the saved fal
   assert.equal(h.state.cleanupCalls, 1);
 });
 
+test('profile recovery refreshes the original location once before each alternate and stops on exhaustion', async () => {
+  const requests = [], nativeAttempts = [];
+  const error = new Error('VPN handshake failed');
+  const h = connectionHarness(undefined, 'android', {
+    profileResolutionOrder: () => [{ id: 'de' }, { id: 'fi' }, { id: 'nl' }],
+    resolveConnectableVpnProfile: async (id, options) => {
+      requests.push([id, options.forceRefresh, options.requestPermission]);
+      return { ...profile, locationId: id };
+    },
+    dynamicRouteRuntime: { prepare: async () => {}, attempts: candidate => [{ profile: candidate }] },
+    connectVpn: async () => { nativeAttempts.push(requests.at(-1)[0]); throw error; },
+  });
+  await assert.rejects(h.connect(), failure => failure === error);
+  assert.deepEqual(requests, [['de', false, true], ['de', true, false], ['fi', true, false], ['nl', true, false]]);
+  assert.deepEqual(nativeAttempts, ['de', 'de', 'fi', 'nl']);
+  assert.equal(h.state.cleanupCalls, 1);
+  assert.equal(h.state.published, 0);
+});
+
 test('successful initial cached connection retains its fast path without another profile request', async () => {
   const h = placementFallbackHarness({ firstConnectSucceeds: true });
   await h.connect();

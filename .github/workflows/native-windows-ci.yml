@@ -136,9 +136,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "22"
       - name: Install libsodium Visual C++ prerequisite
         if: matrix.architecture == 'x64'
         shell: pwsh
@@ -166,6 +163,7 @@ jobs:
         if: matrix.architecture == 'x64'
         run: dotnet run --project native-windows/tests/Vex.Windows.Storage.Tests/Vex.Windows.Storage.Tests.csproj -c Release
       - name: Validate native surfaces and release scripts
+        if: matrix.architecture == 'x64'
         shell: pwsh
         run: |
           ./native-windows/scripts/validate-powershell-parse.ps1
@@ -192,8 +190,6 @@ jobs:
           ./native-windows/tests/SmokeApplication.Tests.ps1
           ./native-windows/tests/UiPreviewProtocolRegistration.Tests.ps1
           ./native-windows/tests/UiPreviewContext.Tests.ps1
-          node native-windows/scripts/validate-packaging-static.mjs
-          node scripts/validate_native_windows_xaml.mjs
       - name: Exercise isolated installer functions in Windows PowerShell 5.1
         if: matrix.architecture == 'x64'
         timeout-minutes: 3

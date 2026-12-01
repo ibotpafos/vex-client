@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -13,27 +14,28 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 class ReleaseWorkflowPolicyTest(unittest.TestCase):
     def test_native_reliability_ci_covers_awg3_recovery_targets(self) -> None:
         workflow = (WORKFLOWS / "native-reliability-ci.yml").read_text()
+        self.assertRegex(workflow, r"uses: actions/setup-java@[0-9a-f]{40}(?:\s|$)")
         for required in (
             "pull_request:",
             "push:",
             "workflow_dispatch:",
-            "actions/setup-java@v4",
             "java-version: \"17\"",
-            "npm run android:bootstrap",
-            ":app:testDebugUnitTest",
-            "VpnNetworkRecoveryTest",
+            "bash scripts/install_android_sdk_components.sh",
+            "./gradlew :app:testDebugUnitTest --stacktrace --no-daemon",
             "swift build --package-path macos-native --target VEXNativeMac",
-            "--filter NativeParityModelTests",
-            "--filter VEXSessionStoreTests",
-            "--filter SparkleUpdateTests",
-            "--filter VEXPrivilegedHelperCoreTests/testPFEndpointRulesUseValidatedAddressFamilyAndPort",
-            "/Applications/Xcode_26.3.app/Contents/Developer",
+            "swift test --package-path macos-native\n",
+            "runs-on: macos-26",
+            "npm run check",
+        ):
+            self.assertIn(required, workflow)
+        package = json.loads((ROOT / "package.json").read_text())
+        for required in (
             "npm run test:unit",
             "npm run typecheck",
             "npm run lint",
             "npm run test:awg-upstream",
         ):
-            self.assertIn(required, workflow)
+            self.assertIn(required, package["scripts"]["check"])
 
     def test_windows_workflow_job_conditions_do_not_reference_secrets(self) -> None:
         workflow = (WORKFLOWS / "native-windows-ci.yml").read_text()
@@ -88,9 +90,9 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
             "SHA-1 hash:",
             "security delete-keychain",
             "if: always()",
-            "actions/upload-artifact@v4",
         ):
             self.assertIn(required, workflow)
+        self.assertRegex(workflow, r"uses: actions/upload-artifact@[0-9a-f]{40}(?:\s|$)")
 
         self.assertNotIn("pull_request:", workflow)
         self.assertNotIn("push:", workflow)

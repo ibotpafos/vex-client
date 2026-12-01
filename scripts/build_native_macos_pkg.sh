@@ -62,7 +62,20 @@ if [[ ! "${APP_BUILD}" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
-bash "${BUILD_SCRIPT}"
+if [[ $# -eq 0 ]]; then
+  bash "${BUILD_SCRIPT}"
+elif [[ $# -eq 1 && "$1" == "--reuse-built-app" ]]; then
+  /usr/bin/codesign --verify --deep --strict "${APP_DIR}"
+  info_plist="${APP_DIR}/Contents/Info.plist"
+  if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${info_plist}")" != "${APP_VERSION}" ||
+        "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "${info_plist}")" != "${APP_BUILD}" ]]; then
+    echo "Prepared app version or build does not match the requested package." >&2
+    exit 2
+  fi
+else
+  echo "Usage: build_native_macos_pkg.sh [--reuse-built-app]" >&2
+  exit 2
+fi
 
 rm -rf "${PKG_ROOT}" "${PKG_SCRIPTS}" "${PKG_OUTPUT_DIR}"
 mkdir -p "${PKG_ROOT}/Applications" "${PKG_SCRIPTS}" "${PKG_OUTPUT_DIR}"

@@ -54,8 +54,8 @@ export function check(workflow) {
   assert.equal(job.steps.find(step => step.uses?.startsWith('actions/setup-go@')).with['go-version'], '1.26.11');
   const build = job.steps[signing].run;
   assert.ok(build.includes('verify_android_signing_secret.sh cc569dfaa4c2c82379669b7c13606eb268cc3eba90a9c88e20a2d4500daf8470'));
-  assert.ok(build.includes(':app:testDebugUnitTest'));
-  assert.ok(build.includes('npm run android:release'));
+  assert.match(build, /^npm run android:release -- --no-daemon :app:testDebugUnitTest$/m);
+  assert.doesNotMatch(build, /\.\/gradlew/);
   assert.ok(build.includes("trap 'rm -f \"$VEX_UPLOAD_STORE_FILE\"' EXIT"));
   assert.equal(job.steps.at(-1).if, 'always()');
   const source = JSON.stringify(workflow);
@@ -83,6 +83,8 @@ for (const mutate of [
   w => w.permissions.contents = 'write',
   w => w.jobs.release.env.ANDROID_RELEASE_KEYSTORE_BASE64 = '${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}',
   w => w.jobs.release.steps.find(step => step.run === 'npm run check').run = 'true',
+  w => w.jobs.release.steps.find(step => step.env?.ANDROID_RELEASE_KEYSTORE_BASE64).run =
+    w.jobs.release.steps.find(step => step.env?.ANDROID_RELEASE_KEYSTORE_BASE64).run.replace(' :app:testDebugUnitTest', ''),
   w => w.jobs.release.env.ANDROID_RELEASE_ABIS = 'arm64-v8a',
   w => w.jobs.release.steps[0].with.ref = '${{ inputs.ref }}',
 ]) {

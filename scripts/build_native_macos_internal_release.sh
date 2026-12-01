@@ -30,13 +30,12 @@ export VEX_NATIVE_SIGNING_MODE="${VEX_NATIVE_SIGNING_MODE:-internal}"
 export VEX_NATIVE_BUILD_PKG="${VEX_NATIVE_BUILD_PKG:-1}"
 
 python3 "${ROOT_DIR}/scripts/test_macos_packaged_resources.py"
-bash "${ROOT_DIR}/scripts/build_native_macos_app.sh"
+bash "${ROOT_DIR}/scripts/build_native_macos_sparkle_release.sh"
 pkg_path=""
 if [[ "${VEX_NATIVE_BUILD_PKG:-1}" == "1" ]]; then
-  bash "${ROOT_DIR}/scripts/build_native_macos_pkg.sh"
+  bash "${ROOT_DIR}/scripts/build_native_macos_pkg.sh" --reuse-built-app
   pkg_path="$(ls -t "${ROOT_DIR}/macos-native/build/pkg/"*.pkg | head -n 1)"
 fi
-bash "${ROOT_DIR}/scripts/build_native_macos_sparkle_release.sh"
 
 VEX_NATIVE_PKG_PATH="${pkg_path}" \
   VEX_NATIVE_PRODUCTION="${VEX_NATIVE_PRODUCTION}" \

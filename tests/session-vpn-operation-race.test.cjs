@@ -136,7 +136,7 @@ function connectionHarness(stage, platform = 'android', overrides = {}) {
   return { state, session, gate, reached, mountedRef, connect: hook(context).connectCurrentVpn };
 }
 
-function placementFallbackHarness({ rejectFreshFallback = false, firstConnectSucceeds = false } = {}) {
+function placementFallbackHarness({ rejectFreshFallback = false, firstConnectSucceeds = false, manual = false } = {}) {
   const locations = [{ id: 'nl' }, { id: 'fi' }];
   const profiles = Object.fromEntries(locations.map(({ id }) => [id, {
     ...profile, locationId: id, config: profile.config.replace('fixture:443', `${id}.fixture:443`),
@@ -144,9 +144,10 @@ function placementFallbackHarness({ rejectFreshFallback = false, firstConnectSuc
   }]));
   const state = { canonicalLocation: 'nl', nativeLocation: null, resolutions: [], nativeAttempts: [] };
   const harness = connectionHarness(undefined, 'android', {
-    selectedLocationId: 'fi', availableLocations: locations,
-    chooseBestVpnLocation: () => locations[0],
-    profileResolutionOrder: () => locations,
+    selectedLocationId: manual ? 'nl' : 'fi', availableLocations: locations,
+    serverSelectionMode: manual ? 'manual' : 'auto',
+    chooseBestVpnLocation: () => locations[manual ? 1 : 0],
+    profileResolutionOrder: id => [{ id }, ...locations.filter(location => location.id !== id)],
     dynamicRouteRuntime: {
       prepare: async () => {}, attempts: candidate => [{ profile: candidate }],
       clearActive: () => {}, recordSuccess: () => {}, recordFailure: () => {},
@@ -190,6 +191,35 @@ test('failed cross-location placement confirmation cannot activate the saved fal
   assert.equal(h.placement.nativeLocation, null);
   assert.deepEqual(h.placement.nativeAttempts, ['nl', 'nl']);
   assert.equal(h.state.cleanupCalls, 1);
+});
+
+test('manual choice tries the chosen location and its refreshed profile before moving placement', async () => {
+  const h = placementFallbackHarness({ manual: true });
+  await h.connect();
+  assert.deepEqual(h.placement.resolutions.map(({ id, options }) => [id, options.forceRefresh]),
+    [['nl', false], ['nl', true], ['fi', true]]);
+  assert.deepEqual(h.placement.nativeAttempts, ['nl', 'nl', 'fi']);
+  assert.equal(h.placement.nativeLocation, h.placement.canonicalLocation);
+  assert.equal(h.placement.nativeLocation, 'fi');
+});
+
+test('profile recovery refreshes the original location once before each alternate and stops on exhaustion', async () => {
+  const requests = [], nativeAttempts = [];
+  const error = new Error('VPN handshake failed');
+  const h = connectionHarness(undefined, 'android', {
+    profileResolutionOrder: () => [{ id: 'de' }, { id: 'fi' }, { id: 'nl' }],
+    resolveConnectableVpnProfile: async (id, options) => {
+      requests.push([id, options.forceRefresh, options.requestPermission]);
+      return { ...profile, locationId: id };
+    },
+    dynamicRouteRuntime: { prepare: async () => {}, attempts: candidate => [{ profile: candidate }] },
+    connectVpn: async () => { nativeAttempts.push(requests.at(-1)[0]); throw error; },
+  });
+  await assert.rejects(h.connect(), failure => failure === error);
+  assert.deepEqual(requests, [['de', false, true], ['de', true, false], ['fi', true, false], ['nl', true, false]]);
+  assert.deepEqual(nativeAttempts, ['de', 'de', 'fi', 'nl']);
+  assert.equal(h.state.cleanupCalls, 1);
+  assert.equal(h.state.published, 0);
 });
 
 test('successful initial cached connection retains its fast path without another profile request', async () => {

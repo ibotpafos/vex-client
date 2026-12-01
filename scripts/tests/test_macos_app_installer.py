@@ -116,6 +116,28 @@ class InstallScriptTests(unittest.TestCase):
         self.assertNotEqual(self.execute("postinstall").returncode, 0)
         self.assertTrue(self.marked(self.app))
 
+    def test_release_pkg_reuse_refuses_wrong_version_and_damaged_signature(self):
+        scripts = self.home / "scripts"
+        scripts.mkdir()
+        source = Path(__file__).resolve().parents[1] / "build_native_macos_pkg.sh"
+        package = scripts / source.name
+        shutil.copyfile(source, package)
+        build = self.home / "macos-native/build"
+        build.mkdir(parents=True)
+        app = build / "VEXNativeMac.app"
+        shutil.copytree(self.template, app)
+        command = ["/bin/bash", str(package), "--reuse-built-app"]
+        env = dict(os.environ, VEX_NATIVE_VERSION="0.1.90", VEX_NATIVE_BUILD="121")
+        result = subprocess.run(command, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Prepared app version or build", result.stderr)
+        self.assertFalse((build / "pkg-root").exists())
+        with (app / "Contents/MacOS/VEXNativeMac").open("ab") as stream:
+            stream.write(b"tampered")
+        result = subprocess.run(command, env=env | {"VEX_NATIVE_BUILD": "120"}, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((build / "pkg-root").exists())
+
     def test_different_valid_signature_cannot_replace_pinned_content(self):
         (self.app / "Contents/Resources").mkdir()
         (self.app / "Contents/Resources/extra.txt").write_text("different signed payload")

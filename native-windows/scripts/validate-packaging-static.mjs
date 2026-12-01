@@ -335,8 +335,6 @@ for (const [requirement, message] of [
   [/VEX_WINDOWS_RELEASE_CHANNEL -cnotin @\('stable', 'beta'\)/, "unexpected API dispatch channels must fail before packaging"],
   [/VEX_WINDOWS_MANIFEST_REVISION:.*inputs\.manifest_revision/, "manifest revision is not passed to publisher"],
   [/VEX_WINDOWS_RELEASE_NOTES:.*inputs\.release_notes/, "release notes are not passed to publisher"],
-  [/validate-packaging-static\.mjs/, "packaging static validator is not part of CI"],
-  [/validate_native_windows_xaml\.mjs/, "XAML validator is not part of CI"],
   [/pull_request:/, "routine PR validation must be enabled"],
   [/push:[\s\S]+branches: \[main\]/, "main branch validation must be enabled"],
   [/architecture: \[x64, arm64\]/, "Windows compilation must cover both architectures"],
@@ -356,6 +354,13 @@ for (const [requirement, message] of [
 
 assert.doesNotMatch(workflow, /out\/stable\/x64\/\$candidateVersion|"stable\/x64\/\$precedingVersion"/,
   "beta install acceptance must use the selected channel rather than stable paths");
+const portableJob = workflow.split("\n  portable:\n")[1]?.split("\n  build:\n")[0] ?? "";
+for (const validator of ["scripts/validate_native_windows_xaml.mjs", "native-windows/scripts/validate-packaging-static.mjs"]) {
+  assert.ok(portableJob.includes(`node ${validator}`), `${validator} is missing from portable CI`);
+  assert.equal(workflow.split(`node ${validator}`).length - 1, 1, `${validator} must run once in portable CI`);
+}
+requireText(workflow, /name: Validate native surfaces and release scripts\n\s+if: matrix\.architecture == 'x64'\n/,
+  "Windows host release tests must run once, on the x64 leg");
 requireText(packageScript, /release_channel = \$Channel/, "the signed package must retain its default update channel");
 requireText(packageScript, /Assert-WindowsTesterSigningScope/, "tester signing must fail outside its explicit beta scope");
 requireText(publishScript, /Get-WindowsTesterReleaseAssets/, "public trust assets must be verified before inclusion in the bundle");

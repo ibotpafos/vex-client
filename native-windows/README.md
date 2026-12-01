@@ -409,9 +409,11 @@ requires the exact shipping P-256 public/private key pair and rejects mismatches
 prevents later downgrade below that version, so select it before signing.
 
 The separate Native Windows CI workflow runs portable tests plus Windows x64
-and arm64 self-contained publishes for scoped PR/main changes. It verifies
-published native executable architectures, compiled PRI resources, and required
-application assets. On a fresh Windows x64 runner, a bounded startup smoke
+and arm64 self-contained publishes for scoped PR/main changes. The portable job
+runs the XAML and packaging static checks once. The x64 job runs the PowerShell
+release suite on a Windows host, including the Windows PowerShell 5.1 fixtures.
+Both build legs verify native executable architectures, compiled PRI resources,
+and application assets. On a fresh Windows x64 runner, a bounded startup smoke
 launches the unpackaged UI, observes process survival for ten seconds, and
 terminates it. It refuses hosts with an installed VEX service or saved session;
 this startup check does not provision a service. Separate Debug-only previews

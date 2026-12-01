@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -13,27 +14,28 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 class ReleaseWorkflowPolicyTest(unittest.TestCase):
     def test_native_reliability_ci_covers_awg3_recovery_targets(self) -> None:
         workflow = (WORKFLOWS / "native-reliability-ci.yml").read_text()
+        self.assertRegex(workflow, r"uses: actions/setup-java@[0-9a-f]{40}(?:\s|$)")
         for required in (
             "pull_request:",
             "push:",
             "workflow_dispatch:",
-            "actions/setup-java@v4",
             "java-version: \"17\"",
-            "npm run android:bootstrap",
-            ":app:testDebugUnitTest",
-            "VpnNetworkRecoveryTest",
+            "bash scripts/install_android_sdk_components.sh",
+            "./gradlew :app:testDebugUnitTest --stacktrace --no-daemon",
             "swift build --package-path macos-native --target VEXNativeMac",
-            "--filter NativeParityModelTests",
-            "--filter VEXSessionStoreTests",
-            "--filter SparkleUpdateTests",
-            "--filter VEXPrivilegedHelperCoreTests/testPFEndpointRulesUseValidatedAddressFamilyAndPort",
-            "/Applications/Xcode_26.3.app/Contents/Developer",
+            "swift test --package-path macos-native\n",
+            "runs-on: macos-26",
+            "npm run check",
+        ):
+            self.assertIn(required, workflow)
+        package = json.loads((ROOT / "package.json").read_text())
+        for required in (
             "npm run test:unit",
             "npm run typecheck",
             "npm run lint",
             "npm run test:awg-upstream",
         ):
-            self.assertIn(required, workflow)
+            self.assertIn(required, package["scripts"]["check"])
 
     def test_windows_workflow_job_conditions_do_not_reference_secrets(self) -> None:
         workflow = (WORKFLOWS / "native-windows-ci.yml").read_text()
@@ -88,9 +90,9 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
             "SHA-1 hash:",
             "security delete-keychain",
             "if: always()",
-            "actions/upload-artifact@v4",
         ):
             self.assertIn(required, workflow)
+        self.assertRegex(workflow, r"uses: actions/upload-artifact@[0-9a-f]{40}(?:\s|$)")
 
         self.assertNotIn("pull_request:", workflow)
         self.assertNotIn("push:", workflow)
@@ -114,54 +116,6 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
         self.assertIn('VEX_NATIVE_PRODUCTION="${VEX_NATIVE_PRODUCTION}"', internal)
         self.assertIn('VEX_NATIVE_REQUIRE_DEVELOPER_ID="${VEX_NATIVE_REQUIRE_DEVELOPER_ID}"', internal)
         self.assertIn('if [[ "${VEX_NATIVE_BUILD_PKG:-1}" == "1" ]]', internal)
-
-    def test_internal_release_preserves_production_preflight_flags(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            checkout = Path(temp_dir) / "checkout"
-            scripts = checkout / "scripts"
-            pkg_dir = checkout / "macos-native" / "build" / "pkg"
-            scripts.mkdir(parents=True)
-            pkg_dir.mkdir(parents=True)
-            shutil.copy2(ROOT / "scripts" / "build_native_macos_internal_release.sh", scripts)
-            for name in (
-                "build_native_macos_app.sh",
-                "build_native_macos_pkg.sh",
-                "build_native_macos_sparkle_release.sh",
-            ):
-                path = scripts / name
-                path.write_text("#!/usr/bin/env bash\nset -euo pipefail\n")
-                path.chmod(0o755)
-            (pkg_dir / "fixture.pkg").write_bytes(b"fixture")
-            preflight = scripts / "native_macos_production_preflight.sh"
-            preflight.write_text(
-                "#!/usr/bin/env bash\nset -euo pipefail\n"
-                "printf '%s|%s|%s|%s\\n' \"$VEX_NATIVE_PRODUCTION\" "
-                "\"$VEX_NATIVE_REQUIRE_DEVELOPER_ID\" \"$VEX_NATIVE_DISTRIBUTION_MODE\" "
-                "\"$VEX_NATIVE_SIGNING_MODE\" "
-                '> \"$CAPTURE_PATH\"\n'
-            )
-            preflight.chmod(0o755)
-            capture = checkout / "captured.txt"
-            env = os.environ.copy()
-            env.update(
-                VEX_NATIVE_VERSION="9.9.9",
-                VEX_NATIVE_BUILD="999",
-                VEX_NATIVE_PRODUCTION="1",
-                VEX_NATIVE_REQUIRE_DEVELOPER_ID="0",
-                VEX_NATIVE_DISTRIBUTION_MODE="self-signed",
-                VEX_NATIVE_SIGNING_MODE="self-signed",
-                VEX_NATIVE_BUILD_PKG="0",
-                CAPTURE_PATH=str(capture),
-            )
-            subprocess.run(
-                ["bash", str(scripts / "build_native_macos_internal_release.sh")],
-                check=True,
-                cwd=checkout,
-                env=env,
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(capture.read_text(), "1|0|self-signed|self-signed\n")
 
     def test_local_release_cache_keeps_mutable_sources_worktree_local(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

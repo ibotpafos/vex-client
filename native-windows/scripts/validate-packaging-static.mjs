@@ -337,8 +337,6 @@ for (const [requirement, message] of [
   [/VEX_WINDOWS_RELEASE_NOTES:.*inputs\.release_notes/, "release notes are not passed to publisher"],
   [/validate-packaging-static\.mjs/, "packaging static validator is not part of CI"],
   [/validate_native_windows_xaml\.mjs/, "XAML validator is not part of CI"],
-  [/workflow_call:/, "routine PR validation must use the shared merge gate"],
-  [/push:[\s\S]+branches: \[main\]/, "main branch validation must be enabled"],
   [/architecture: \[x64, arm64\]/, "Windows compilation must cover both architectures"],
   [/inputs\.package_release/, "signed packaging must require an explicit manual input"],
   [/github\.event_name == 'workflow_dispatch' &&[\s\S]+github\.ref == 'refs\/heads\/main'/, "signed packaging must be manual and main-only"],
@@ -354,9 +352,9 @@ for (const [requirement, message] of [
   requireText(workflow, requirement, message);
 }
 
-const mergeWorkflow = read(path.join(repositoryRoot, ".github/workflows/native-reliability-ci.yml"));
-requireText(mergeWorkflow, /pull_request:[\s\S]*?branches: \[main\]/, "routine PR validation must be enabled on main");
-requireText(mergeWorkflow, /uses: \.\/\.github\/workflows\/native-windows-ci\.yml/, "Windows checks must be invoked by the merge gate");
+requireText(workflow, /workflow_dispatch:/, "historical Windows validation may be run manually");
+assert.doesNotMatch(workflow, /^ {2}(?:pull_request|push|workflow_call):/m,
+  "paused Windows validation must not start on PRs or main pushes");
 
 assert.doesNotMatch(workflow, /out\/stable\/x64\/\$candidateVersion|"stable\/x64\/\$precedingVersion"/,
   "beta install acceptance must use the selected channel rather than stable paths");

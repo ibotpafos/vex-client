@@ -20,11 +20,15 @@ class ReleaseIntentTest(unittest.TestCase):
         after["android"]["version"] = "1.0.96"
         self.assertEqual(select_intents(self.base, after), ["android-v1.0.96"])
         after["native_macos"].update(version="0.1.92", build=122)
-        self.assertEqual(select_intents(self.base, after), ["android-v1.0.96", "macos-v0.1.92"])
+        self.assertEqual(select_intents(self.base, after), ["android-v1.0.96"])
+
+    def test_desktop_version_does_not_trigger_automatic_release(self):
+        after = copy.deepcopy(self.base)
+        after["native_macos"].update(version="0.1.92", build=122)
+        self.assertEqual(select_intents(self.base, after), [])
 
     def test_refuses_downgrade_build_reuse_and_non_candidate(self):
         for key, update in (
-            ("native_macos", {"version": "0.1.92", "build": 121}),
             ("android", {"version": "1.0.94"}),
             ("android", {"build": 2}),
             ("android", {"version": "1.0.96", "release_status": "published"}),

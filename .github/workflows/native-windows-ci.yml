@@ -3,16 +3,7 @@ name: Native Windows CI
 # Reopened by the owner on 2026-10-10. Routine validation stays unsigned;
 # the manual packaging job produces artifacts for review, without promotion.
 on:
-  # PR validation is invoked once by the centralized client merge gate.
-  workflow_call:
-  push:
-    branches: [main]
-    paths:
-      - "native-windows/**"
-      - "scripts/*native_windows*"
-      - "versions.json"
-      - ".github/workflows/native-windows-ci.yml"
-      - ".github/workflows/native-windows-release-preflight.yml"
+  # Historical Windows tooling is retained for explicit manual work only.
   workflow_dispatch:
     inputs:
       package_release:

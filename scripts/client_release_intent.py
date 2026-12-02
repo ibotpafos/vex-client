@@ -18,27 +18,24 @@ def version_tuple(version):
     return tuple(map(int, version.split(".")))
 
 
-def build_number(platform, entry):
+def build_number(entry):
     build = entry["build"]
     if type(build) is not int or build <= 0:
         raise ValueError("Invalid stable build.")
-    return android_version_code(entry["version"], build) if platform == "android" else build
+    return android_version_code(entry["version"], build)
 
 
 def select_intents(before, after):
-    tags = []
-    for key, platform in (("android", "android"), ("native_macos", "macos")):
-        old, new = before[key], after[key]
-        if (old["version"], old["build"]) == (new["version"], new["build"]):
-            continue
-        if new.get("release_status") != "candidate":
-            raise ValueError(f"{platform}: a new version must be explicitly marked candidate.")
-        if version_tuple(new["version"]) <= version_tuple(old["version"]):
-            raise ValueError(f"{platform}: the new version must be strictly higher.")
-        if build_number(platform, new) <= build_number(platform, old):
-            raise ValueError(f"{platform}: the new encoded/build number must be strictly higher.")
-        tags.append(f"{platform}-v{new['version']}")
-    return tags
+    old, new = before["android"], after["android"]
+    if (old["version"], old["build"]) == (new["version"], new["build"]):
+        return []
+    if new.get("release_status") != "candidate":
+        raise ValueError("Android: a new version must be explicitly marked candidate.")
+    if version_tuple(new["version"]) <= version_tuple(old["version"]):
+        raise ValueError("Android: the new version must be strictly higher.")
+    if build_number(new) <= build_number(old):
+        raise ValueError("Android: the new encoded/build number must be strictly higher.")
+    return [f"android-v{new['version']}"]
 
 
 def git(*args):

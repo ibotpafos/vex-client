@@ -6,11 +6,11 @@
 same-repository pull request into `main`; no workflow-level PR path filter
 can hide that check. The scope reads the actual merge candidate. A narrow
 Markdown-only change skips native work, while executable and unfamiliar
-paths require shared checks plus affected native lanes. Pure Android, Swift/Apple
-or Windows changes do not run the other platforms, while unknown and shared
-build/release inputs fail closed to the broader scope. The unsigned Windows
-matrix runs once when applicable. Draft-to-ready does not restart the same check.
-Android debug build and JVM unit tests share one Gradle invocation.
+paths require shared checks and Android when relevant. Windows is not a
+supported client and macOS is not part of routine CI; neither platform starts
+a build on PR or main. Their retained workflows are manual. Draft-to-ready
+does not restart the same check. Android debug build and JVM unit tests
+share one Gradle invocation.
 
 After the gate has produced a real green result, configure a `main` ruleset
 to require pull requests and the exact `Client required merge checks` context
@@ -24,9 +24,9 @@ Keep workflow/release changes under human review.
 ## Release
 
 A passing merge is not a request to release. Only a strictly newer stable
-version and build with `release_status: candidate` can produce a draft
+Android version and build with `release_status: candidate` can produce a draft
 release-intent artifact. The exact merged source and its previous main commit
-are recorded after the normal shared/Android/macOS checks; Android versionCode
+are recorded after the normal shared/Android checks; Android versionCode
 and package are validated by the existing release planner. An unchanged
 candidate, notes-only edits, ordinary fixes, and docs cannot request a release.
 
@@ -41,9 +41,8 @@ public workflow's token.
 - Android: reuse the existing private `android_release` controller. It creates
   the immutable tag, waits on the existing signing/publish workflow, verifies
   provenance and APK signatures, and checks the first-party serving receipt.
-- Native macOS: reuse the existing immutable tag workflow and signed Sparkle
-  receipt. Verify both current and legacy feed routes. Do not start the
-  legacy manual publisher as a second writer.
+- macOS stays manual. Do not generate an automatic release-intent artifact or
+  invoke any tag or publishing path for it from this controller.
 - Keep the existing publish environment review and protected signing, tag and
   webhook policies. Windows signing and promotion stay on their separate paths.
 - Do not backfill old merges or overwrite a live version. On failure retain the

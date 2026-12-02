@@ -29,10 +29,14 @@ on:
       - ".github/workflows/native-reliability-ci.yml"
   workflow_dispatch:
     inputs:
+      run_macos:
+        description: "Manually run macOS checks"
+        type: boolean
+        default: false
       skip_ios:
         description: "Skip iOS fixtures/build while validating shared, Android and native macOS"
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -50,8 +54,6 @@ jobs:
     outputs:
       shared: ${{ steps.scope.outputs.shared }}
       android: ${{ steps.scope.outputs.android }}
-      macos: ${{ steps.scope.outputs.macos }}
-      windows: ${{ steps.scope.outputs.windows }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -60,13 +62,13 @@ jobs:
       - name: Determine required lanes
         id: scope
         env:
-          IS_PR: ${{ github.event_name == 'pull_request' }}
-          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+          DETECT_SCOPE: ${{ github.event_name != 'workflow_dispatch' }}
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           python3 -m unittest discover -s tests -p test_client_merge_gate.py
           python3 -m unittest discover -s tests -p test_client_release_intent.py
           python3 scripts/client_merge_gate.py scope
-          if [[ "$IS_PR" == true ]]; then
+          if [[ "$DETECT_SCOPE" == true ]]; then
             python3 scripts/client_release_intent.py --base "$BASE_COMMIT"
           fi
 
@@ -147,8 +149,7 @@ jobs:
 
   macos:
     name: macOS affected suites
-    needs: scope
-    if: needs.scope.outputs.macos == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_macos
     # Expo 57 requires Xcode 26.4+; the standard macOS 26 image supplies 26.6.
     runs-on: macos-26
     timeout-minutes: 60
@@ -159,29 +160,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Detect Android-only native changes
-        id: ios_scope
-        if: github.event_name != 'workflow_dispatch'
-        env:
-          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.before }}
-        shell: bash
-        run: |
-          android_changes=$(git diff --name-only --no-renames "$BASE_COMMIT" HEAD -- android/)
-          ios_changes=$(git diff --name-only --no-renames "$BASE_COMMIT" HEAD -- \
-            ios/ ':(glob)**/ios/**' ':(glob)**/*.podspec' \
-            ':(glob)scripts/ios_*' ':(glob)scripts/test_ios_*' ':(glob)scripts/*_ios.sh' \
-            ':(glob)tests/**/*.swift')
-          run_ios=true
-          if [[ -n "$android_changes" && -z "$ios_changes" ]]; then
-            run_ios=false
-          fi
-          echo "run_ios=$run_ios" >> "$GITHUB_OUTPUT"
       - name: Check selected Swift toolchain
         run: swift --version
       - name: Test isolated macOS cancellation and recovery
         run: bash scripts/test_macos_runtime_reliability.sh
       - name: Test isolated iOS tunnel transition ordering
-        if: (github.event_name == 'workflow_dispatch' && !inputs.skip_ios) || steps.ios_scope.outputs.run_ios == 'true'
+        if: inputs.skip_ios == false
         run: |
           bash scripts/test_ios_tunnel_transitions.sh
           ruby -c modules/vex-vpn/ios/VexVpn.podspec
@@ -189,10 +173,10 @@ jobs:
         with:
           node-version: "22"
       - name: Install locked JavaScript dependencies for the iOS app fixture
-        if: (github.event_name == 'workflow_dispatch' && !inputs.skip_ios) || steps.ios_scope.outputs.run_ios == 'true'
+        if: inputs.skip_ios == false
         run: npm ci
       - name: Verify iOS bridge arguments with the installed Expo Swift validator
-        if: (github.event_name == 'workflow_dispatch' && !inputs.skip_ios) || steps.ios_scope.outputs.run_ios == 'true'
+        if: inputs.skip_ios == false
         env:
           VEX_SWIFTC: swiftc
         run: node --test tests/ios-expo-bridge-contract.test.cjs
@@ -204,54 +188,18 @@ jobs:
         run: swift package --package-path macos-native resolve
       - name: Build native macOS client
         run: swift build --package-path macos-native --target VEXNativeMac
-      - name: Verify changed helper contracts with real baseline and rollback
-        id: contract
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if git diff --quiet "$BASE_COMMIT" HEAD -- \
-            macos-native/Tests/VEXNativeMacTests/SwiftHelperContractTests.swift \
-            macos-native/Tests/VEXPrivilegedHelperTests/VEXPrivilegedHelperCoreTests.swift; then
-            echo "ran=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "ran=true" >> "$GITHUB_OUTPUT"
-          python3 scripts/verify_macos_contract_transaction.py \
-            --base "$BASE_COMMIT" --output "$RUNNER_TEMP/macos-contract-transaction"
-      - name: Retain only helper transaction evidence
-        if: always() && steps.contract.outputs.ran == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: macos-contract-transaction
-          path: |
-            ${{ runner.temp }}/macos-contract-transaction/MODIFIED_FILE.swift
-            ${{ runner.temp }}/macos-contract-transaction/DIFF_FILE.patch
-            ${{ runner.temp }}/macos-contract-transaction/VERIFICATION.txt
-            ${{ runner.temp }}/macos-contract-transaction/ROLLBACK.sh
-            ${{ runner.temp }}/macos-contract-transaction/RESULT.json
-            ${{ runner.temp }}/macos-contract-transaction/COMMAND_EVENTS.json
-          retention-days: 3
-          if-no-files-found: error
       - name: Test all native macOS behavior
         run: swift test --package-path macos-native
       - name: Build the canonical iOS simulator app without signing
-        if: (github.event_name == 'workflow_dispatch' && !inputs.skip_ios) || steps.ios_scope.outputs.run_ios == 'true'
+        if: inputs.skip_ios == false
         timeout-minutes: 40
         # The owned fixture enforces the reviewed tracked lock with --deployment.
         run: bash scripts/test_ios_simulator_build.sh
 
 
-  windows:
-    needs: scope
-    if: needs.scope.outputs.windows == 'true'
-    uses: ./.github/workflows/native-windows-ci.yml
-
   merge_gate:
     name: Client required merge checks
-    needs: [scope, shared, android, macos, windows]
+    needs: [scope, shared, android]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -264,19 +212,15 @@ jobs:
           SCOPE_RESULT: ${{ needs.scope.result }}
           RUN_SHARED: ${{ needs.scope.outputs.shared }}
           RUN_ANDROID: ${{ needs.scope.outputs.android }}
-          RUN_MACOS: ${{ needs.scope.outputs.macos }}
-          RUN_WINDOWS: ${{ needs.scope.outputs.windows }}
           SHARED_RESULT: ${{ needs.shared.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
-          MACOS_RESULT: ${{ needs.macos.result }}
-          WINDOWS_RESULT: ${{ needs.windows.result }}
         run: python3 scripts/client_merge_gate.py verify
 
 
   release_intent:
     name: Record checked versioned release intent
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [shared, android, macos]
+    needs: [shared, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -290,7 +234,7 @@ jobs:
           BASE_COMMIT: ${{ github.event.before }}
         run: python3 scripts/client_release_intent.py --base "$BASE_COMMIT" --output "$RUNNER_TEMP/client-release-intent.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        if: steps.intents.outputs.intent_count == '1' || steps.intents.outputs.intent_count == '2'
+        if: steps.intents.outputs.intent_count == '1'
         with:
           name: client-release-intent-${{ github.sha }}
           path: ${{ runner.temp }}/client-release-intent.json

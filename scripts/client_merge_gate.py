@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 
-LANES = ("shared", "android", "macos", "windows")
+LANES = ("shared", "android")
 
 
 def docs_only(path):
@@ -15,29 +15,18 @@ def docs_only(path):
     )
 
 
-def native_lanes(path):
-    if path.startswith("android/") or re.match(r"^modules/[^/]+/android/", path):
-        return {"android"}
-    if path.startswith(("macos-native/", "ios/")) or re.match(r"^modules/[^/]+/ios/", path):
-        return {"macos"}
-    if (path.startswith(("native-windows/", ".github/workflows/native-windows"))
-            or (path.startswith("scripts/") and re.search(r"native[_-]windows|windows[_-]native", path))):
-        return {"windows"}
-    if path.startswith(("src/", "app/", "assets/", "modules/", "native-routing/")):
-        return {"android", "macos"}
-    # Build inputs, workflows, versions, and unknown paths are cross-platform.
-    return {"android", "macos", "windows"}
+def desktop_only(path):
+    return (path.startswith(("native-windows/", "macos-native/", "ios/"))
+            or re.match(r"^modules/[^/]+/ios/", path) is not None
+            or path.startswith((".github/workflows/native-windows", ".github/workflows/native-macos"))
+            or (path.startswith("scripts/") and re.search(r"native[_-]windows|windows[_-]native", path) is not None))
 
 
 def classify(paths):
     if not paths:
-        return True, True, True, True
-    targets = set()
-    for path in paths:
-        if not docs_only(path):
-            targets.add("shared")
-            targets.update(native_lanes(path))
-    return tuple(lane in targets for lane in LANES)
+        return True, True
+    code = [path for path in paths if not docs_only(path)]
+    return bool(code), any(not desktop_only(path) for path in code)
 
 
 def passes(scope, required, results):
@@ -52,15 +41,15 @@ def main():
     parser.add_argument("action", choices=("scope", "verify"))
     args = parser.parse_args()
     if args.action == "scope":
-        if os.environ["IS_PR"] == "true":
+        if os.environ["DETECT_SCOPE"] == "true":
             base = os.environ["BASE_COMMIT"]
             if not re.fullmatch(r"[a-f0-9]{40}", base):
-                raise SystemExit("Missing or invalid PR base commit.")
+                raise SystemExit("Missing or invalid comparison base commit.")
             raw = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"])
             paths = [os.fsdecode(name) for name in raw.split(b"\0") if name]
             required = classify(paths)
         else:
-            required = (True, True, True, False)
+            required = (True, True)
         with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
             for lane, needed in zip(LANES, required, strict=True):
                 output.write(f"{lane}={str(needed).lower()}\n")

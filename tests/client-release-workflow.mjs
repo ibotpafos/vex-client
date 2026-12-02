@@ -9,7 +9,7 @@ function check(workflow) {
   assert.equal(workflow.on.pull_request_target, undefined);
   assert.deepEqual(workflow.permissions, { contents: 'read' });
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
-  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'macos', 'prepare', 'publish', 'quality']);
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'android_tests', 'macos', 'prepare', 'publish', 'quality']);
   for (const [name, job] of Object.entries(workflow.jobs)) {
     for (const step of job.steps) {
       if (step.uses) assert.match(step.uses, /^actions\/[a-z-]+@[0-9a-f]{40}$/);
@@ -23,6 +23,24 @@ function check(workflow) {
     }
   }
   assert.ok(workflow.jobs.prepare.steps.some(s => s.run?.includes('"$AUTOPUBLISH_ENABLED" != true')));
+  const androidTests = workflow.jobs.android_tests;
+  const signedAndroid = workflow.jobs.android;
+  assert.deepEqual(androidTests.needs, ['prepare', 'quality']);
+  assert.equal(androidTests.if, signedAndroid.if);
+  assert.equal(androidTests['runs-on'], signedAndroid['runs-on']);
+  assert.deepEqual(androidTests.env, signedAndroid.env);
+  assert.equal(androidTests.environment, undefined);
+  assert.equal(androidTests['continue-on-error'], undefined);
+  assert.equal(androidTests.permissions, undefined);
+  assert.doesNotMatch(JSON.stringify(androidTests), /secrets\.|keystore|signing|upload-artifact/i);
+  assert.deepEqual(androidTests.steps.slice(0, -1), signedAndroid.steps.filter(s =>
+    s.uses?.startsWith('actions/checkout@') || s.uses?.startsWith('actions/setup-')
+    || s.run === 'npm ci' || ['Install locked Android SDK', 'Reserve disk space for Android native compilation'].includes(s.name)));
+  assert.equal(androidTests.steps.at(-1).run, 'cd android && ./gradlew :app:testDebugUnitTest --no-daemon');
+  assert.equal(androidTests.steps.at(-1)['continue-on-error'], undefined);
+  assert.ok(!signedAndroid.steps.some(s => s.run?.includes(':app:testDebugUnitTest')));
+  assert.deepEqual(workflow.jobs.publish.needs, ['prepare', 'quality', 'android', 'android_tests', 'macos']);
+  assert.equal(workflow.jobs.publish.if, "always() && needs.prepare.result == 'success' && needs.quality.result == 'success' && needs.prepare.outputs.dry_run == 'false' && ((needs.prepare.outputs.platform == 'android' && needs.android.result == 'success' && needs.android_tests.result == 'success') || (needs.prepare.outputs.platform == 'macos' && needs.macos.result == 'success'))");
   assert.equal(workflow.jobs.publish.environment, 'client-release-publish');
   assert.equal(workflow.jobs.publish.permissions.contents, 'write');
   assert.ok(workflow.jobs.publish.steps.some(s => s.uses?.startsWith('actions/attest-build-provenance@')));
@@ -45,7 +63,7 @@ function check(workflow) {
 const workflow = YAML.parse(fs.readFileSync(path, 'utf8'));
 check(workflow);
 let negatives = 0;
-for (const mutate of [w => w.on.push.branches = ['main'], w => w.on.pull_request_target = {}, w => w.permissions.contents = 'write', w => w.jobs.android.environment = undefined, w => w.jobs.android.if = 'true', w => w.jobs.publish.environment = undefined, w => w.concurrency['cancel-in-progress'] = true, w => w.jobs.macos.steps[0].with['persist-credentials'] = true]) {
+for (const mutate of [w => w.on.push.branches = ['main'], w => w.on.pull_request_target = {}, w => w.permissions.contents = 'write', w => w.jobs.android.environment = undefined, w => w.jobs.android.if = 'true', w => w.jobs.android_tests.environment = 'client-release-signing', w => w.jobs.android_tests.steps.at(-1)['continue-on-error'] = true, w => w.jobs.publish.if = w.jobs.publish.if.replace(" && needs.android_tests.result == 'success'", ''), w => w.jobs.publish.environment = undefined, w => w.concurrency['cancel-in-progress'] = true, w => w.jobs.macos.steps[0].with['persist-credentials'] = true]) {
   const invalid = structuredClone(workflow); mutate(invalid); assert.throws(() => check(invalid)); negatives++;
 }
 console.log(JSON.stringify({ status: 'pass', releasePlatforms: ['android','macos'], negativeFixtures: negatives, signedTagsOnly: true }));

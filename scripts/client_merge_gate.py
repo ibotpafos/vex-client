@@ -6,27 +6,44 @@ import subprocess
 from pathlib import Path
 
 
+LANES = ("shared", "android", "macos", "windows")
+
+
+def docs_only(path):
+    return path in {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md"} or (
+        path.startswith("docs/") and path.endswith(".md")
+    )
+
+
+def native_lanes(path):
+    if path.startswith("android/") or re.match(r"^modules/[^/]+/android/", path):
+        return {"android"}
+    if path.startswith(("macos-native/", "ios/")) or re.match(r"^modules/[^/]+/ios/", path):
+        return {"macos"}
+    if (path.startswith(("native-windows/", ".github/workflows/native-windows"))
+            or (path.startswith("scripts/") and re.search(r"native[_-]windows|windows[_-]native", path))):
+        return {"windows"}
+    if path.startswith(("src/", "app/", "assets/", "modules/", "native-routing/")):
+        return {"android", "macos"}
+    # Build inputs, workflows, versions, and unknown paths are cross-platform.
+    return {"android", "macos", "windows"}
+
+
 def classify(paths):
     if not paths:
-        return True, True
-    docs_only = all(
-        path in {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md"}
-        or (path.startswith("docs/") and path.endswith(".md"))
-        for path in paths
-    )
-    windows = any(path.startswith("native-windows/")
-                  or path.startswith(".github/workflows/native-windows")
-                  or (path.startswith("scripts/") and re.search(r"native[_-]windows|windows[_-]native", path) is not None)
-                  or path == "versions.json" for path in paths)
-    return not docs_only, windows
+        return True, True, True, True
+    targets = set()
+    for path in paths:
+        if not docs_only(path):
+            targets.add("shared")
+            targets.update(native_lanes(path))
+    return tuple(lane in targets for lane in LANES)
 
 
-def passes(scope, native, windows, lanes, windows_result):
-    return (
-        scope == "success"
-        and (native or not windows)
-        and all(result == ("success" if native else "skipped") for result in lanes)
-        and windows_result == ("success" if windows else "skipped")
+def passes(scope, required, results):
+    return scope == "success" and len(required) == len(results) == len(LANES) and all(
+        result == ("success" if needed else "skipped")
+        for needed, result in zip(required, results, strict=True)
     )
 
 
@@ -41,19 +58,19 @@ def main():
                 raise SystemExit("Missing or invalid PR base commit.")
             raw = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"])
             paths = [os.fsdecode(name) for name in raw.split(b"\0") if name]
-            native, windows = classify(paths)
+            required = classify(paths)
         else:
-            native, windows = True, False
+            required = (True, True, True, False)
         with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-            output.write(f"native={str(native).lower()}\nwindows={str(windows).lower()}\n")
+            for lane, needed in zip(LANES, required, strict=True):
+                output.write(f"{lane}={str(needed).lower()}\n")
         return
     env = os.environ
-    if env.get("RUN_NATIVE") not in {"true", "false"} or env.get("RUN_WINDOWS") not in {"true", "false"}:
-        raise SystemExit("Merge scope did not produce both required decisions.")
-    if not passes(
-        env["SCOPE_RESULT"], env["RUN_NATIVE"] == "true", env["RUN_WINDOWS"] == "true",
-        [env["SHARED_RESULT"], env["ANDROID_RESULT"], env["MACOS_RESULT"]], env["WINDOWS_RESULT"],
-    ):
+    required = [env.get(f"RUN_{lane.upper()}") for lane in LANES]
+    if any(value not in {"true", "false"} for value in required):
+        raise SystemExit("Merge scope did not produce all required decisions.")
+    if not passes(env["SCOPE_RESULT"], [value == "true" for value in required],
+                  [env[f"{lane.upper()}_RESULT"] for lane in LANES]):
         raise SystemExit("A required client CI lane did not finish successfully.")
 
 

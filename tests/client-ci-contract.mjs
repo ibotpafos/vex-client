@@ -19,7 +19,7 @@ function violations(value, packageValue = packageConfig) {
   if (!value.concurrency?.group || value.concurrency?.['cancel-in-progress'] !== true) failures.push('bounded concurrency');
   const pr = value.on?.pull_request ?? {};
   if (pr.paths || pr['paths-ignore'] || JSON.stringify(pr.branches) !== '["main"]'
-    || !pr.types?.includes('ready_for_review')) failures.push('every PR to main has a required result');
+    || JSON.stringify(pr.types) !== '["opened","synchronize","reopened"]') failures.push('every PR to main has a required result');
   if (value.jobs?.ios) failures.push('paused/absent client lane: ios');
   const scope = value.jobs?.scope;
   if (!scope?.if?.includes('github.event.pull_request.head.repo.full_name == github.repository')
@@ -37,7 +37,7 @@ function violations(value, packageValue = packageConfig) {
     if (!job) { failures.push(`missing client lane: ${lane}`); continue; }
     if (job['runs-on'] !== runner) failures.push(`standard hosted runner: ${lane}`);
     if (!(job['timeout-minutes'] > 0 && job['timeout-minutes'] <= 60)) failures.push(`bounded timeout: ${lane}`);
-    if (job.needs !== 'scope' || !job.if?.includes('github.event.pull_request.head.repo.full_name == github.repository')) failures.push(`fork guard: ${lane}`);
+    if (job.needs !== 'scope' || !job.if?.includes(`needs.scope.outputs.${lane} == 'true'`) || !job.if?.includes('github.event.pull_request.head.repo.full_name == github.repository')) failures.push(`fork guard: ${lane}`);
     if (Object.values(job.permissions ?? {}).includes('write')) failures.push(`job write permissions: ${lane}`);
     const checkouts = (job.steps ?? []).filter(step => step.uses?.startsWith('actions/checkout@'));
     if (checkouts.length !== 1 || checkouts[0].with?.['persist-credentials'] !== false) failures.push(`credential-free checkout: ${lane}`);
@@ -66,6 +66,8 @@ function violations(value, packageValue = packageConfig) {
     if (lane === 'android') {
       const sdkIndex = job.steps.findIndex(step => step.name === 'Install locked Android build components');
       const buildIndex = job.steps.findIndex(step => step.run?.includes('npm run android:build:debug:fast'));
+      const gradle = job.steps.filter(step => step.run?.includes(':app:testDebugUnitTest'));
+      if (gradle.length !== 1 || !gradle[0].run.includes('android:build:debug:fast')) failures.push('single Android Gradle build and test');
       if (sdkIndex < 0 || buildIndex < 0 || sdkIndex >= buildIndex
         || job.steps[sdkIndex].run?.trim() !== 'bash scripts/install_android_sdk_components.sh') failures.push('shared fail-closed Android SDK setup before build');
     }

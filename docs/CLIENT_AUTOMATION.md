@@ -6,8 +6,11 @@
 same-repository pull request into `main`; no workflow-level PR path filter
 can hide that check. The scope reads the actual merge candidate. A narrow
 Markdown-only change skips native work, while executable and unfamiliar
-paths require the shared, Android and macOS checks. Applicable Windows
-changes also require the existing unsigned Windows matrix, invoked once.
+paths require shared checks plus affected native lanes. Pure Android, Swift/Apple
+or Windows changes do not run the other platforms, while unknown and shared
+build/release inputs fail closed to the broader scope. The unsigned Windows
+matrix runs once when applicable. Draft-to-ready does not restart the same check.
+Android debug build and JVM unit tests share one Gradle invocation.
 
 After the gate has produced a real green result, configure a `main` ruleset
 to require pull requests and the exact `Client required merge checks` context

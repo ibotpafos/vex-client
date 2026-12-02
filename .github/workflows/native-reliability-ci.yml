@@ -5,7 +5,7 @@ name: Native Reliability CI
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
   push:
     branches: [main]
     paths:
@@ -48,7 +48,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      native: ${{ steps.scope.outputs.native }}
+      shared: ${{ steps.scope.outputs.shared }}
+      android: ${{ steps.scope.outputs.android }}
+      macos: ${{ steps.scope.outputs.macos }}
       windows: ${{ steps.scope.outputs.windows }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -71,7 +73,7 @@ jobs:
   shared:
     name: Shared recovery contract
     needs: scope
-    if: needs.scope.outputs.native == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: needs.scope.outputs.shared == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -111,7 +113,7 @@ jobs:
   android:
     name: Android network recovery
     needs: scope
-    if: needs.scope.outputs.native == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: needs.scope.outputs.android == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -140,16 +142,13 @@ jobs:
       - name: Install locked Android build components
         run: |
           bash scripts/install_android_sdk_components.sh
-      - name: Build and verify debug APK without release credentials
-        run: npm run android:build:debug:fast -- --stacktrace --no-daemon
-      - name: Test all Android debug unit suites
-        working-directory: android
-        run: ./gradlew :app:testDebugUnitTest --stacktrace --no-daemon
+      - name: Build debug APK and run all Android debug unit suites in one Gradle invocation
+        run: npm run android:build:debug:fast -- :app:testDebugUnitTest --stacktrace --no-daemon
 
   macos:
     name: macOS affected suites
     needs: scope
-    if: needs.scope.outputs.native == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: needs.scope.outputs.macos == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     # Expo 57 requires Xcode 26.4+; the standard macOS 26 image supplies 26.6.
     runs-on: macos-26
     timeout-minutes: 60
@@ -263,7 +262,9 @@ jobs:
       - name: Require each applicable native check
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
-          RUN_NATIVE: ${{ needs.scope.outputs.native }}
+          RUN_SHARED: ${{ needs.scope.outputs.shared }}
+          RUN_ANDROID: ${{ needs.scope.outputs.android }}
+          RUN_MACOS: ${{ needs.scope.outputs.macos }}
           RUN_WINDOWS: ${{ needs.scope.outputs.windows }}
           SHARED_RESULT: ${{ needs.shared.result }}
           ANDROID_RESULT: ${{ needs.android.result }}

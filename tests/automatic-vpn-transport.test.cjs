@@ -57,7 +57,7 @@ function harness({preference='auto', profileError, nativeError, stopFails=false,
       const protocol=options.transport??(input.transportPreference==='vless'?'vless':'amneziawg'); events.push(['profile',protocol]);locations.push(_location);
       if(options.isCurrentOperation?.()===false) throw new (loadModule('src/vpn/sessionOperation.ts').SessionOperationSupersededError)();
       profileRequests.push({location:_location, protocol, forceRefresh:options.forceRefresh, requestPermission:options.requestPermission});
-      const error=await profileError?.(protocol);if(error)throw error;return {...profile(protocol),locationId:settings.actualLocation??_location};
+      const error=await profileError?.(protocol);if(error)throw error;return {...profile(protocol),locationId:settings.actualLocation??_location,hotProfileUsed:settings.hotProfile && !options.forceRefresh};
     },
     vpnStatus:nativeLive?{state:'disconnected'}:status,clientLatencyMs:null,reportVpnConnectEvent:()=>{},setSelectedLocationId:()=>{},
     setActiveProfile:p=>publications.push(p),setVpnStatus:s=>{assert.equal(s.verified,true);events.push(['verified',s.transport]);status=s;},session:{accessToken:'fixture',user:{id:'owner'}},...settings};
@@ -570,4 +570,48 @@ for(const ownerChange of ['owner','session']) test(`latest availability cannot l
   h.render(ownerChange==='owner'?{session:{accessToken:'fixture',user:{id:'other'}}}:{isCurrentSessionOperation:()=>true});
   release.resolve();await assert.rejects(pending,/superseded/);
   assert.deepEqual(h.events,[['profile','amneziawg'],['profile','vless']]);assert.equal(h.publications.length,0);
+});
+
+test('AWG-only Android retries a timed-out hot profile once at the same location without a permission prompt',async()=>{
+  let attempts=0;
+  const h=harness({supportsVless:false,serverSelectionMode:'auto',hotProfile:true,
+    nativeError:()=>++attempts===1?Object.assign(new Error('VPN traffic verification timed out.'),{code:'VPN_VERIFICATION_TIMEOUT'}):null});
+  await h.flow.connectCurrentVpn({locationId:'de'});
+  assert.deepEqual(h.locations,['de','de']);
+  assert.deepEqual(h.profileRequests.map(p=>[p.forceRefresh,p.requestPermission]),[[false,true],[true,false]]);
+  assert.deepEqual(h.disconnectOptions.map(o=>o.releaseAntiLeak),[false]);
+  assert.equal(h.publications.length,1);
+});
+
+test('AWG-only Android does not recover an unsafe native bridge timeout or unsettled stop',async()=>{
+  for(const [error, settledDisconnect] of [
+    [Object.assign(new Error('VPN connect timed out'),{name:'TimeoutError'}),undefined],
+    [Object.assign(new Error('VPN traffic verification timed out.'),{code:'VPN_VERIFICATION_TIMEOUT'}),{state:'connecting'}],
+  ]) {
+    const h=harness({supportsVless:false,serverSelectionMode:'auto',hotProfile:true,nativeError:()=>error,settledDisconnect});
+    await assert.rejects(h.flow.connectCurrentVpn(),e=>e===error);
+    assert.deepEqual(h.locations,['de']);assert.equal(h.publications.length,0);
+  }
+});
+
+test('a typed native timeout recovers once before the existing alternate and stops each attempt',async()=>{
+  const timeout=Object.assign(new Error('VPN connection timed out; leak protection remains active.'),{code:'VPN_CONNECT_TIMEOUT'});
+  let attempts=0;
+  const h=harness({supportsVless:false,serverSelectionMode:'auto',hotProfile:true,
+    nativeError:(_protocol,location)=>location==='de'?(++attempts===1?timeout:
+      Object.assign(new Error('VPN traffic verification timed out.'),{code:'VPN_VERIFICATION_TIMEOUT'})):null});
+  await h.flow.connectCurrentVpn();
+  assert.deepEqual(h.locations,['de','de','fi']);
+  assert.deepEqual(h.profileRequests.map(p=>[p.forceRefresh,p.requestPermission]),[[false,true],[true,false],[true,false]]);
+  assert.deepEqual(h.disconnectOptions.map(o=>o.releaseAntiLeak),[false,false]);
+  assert.deepEqual(h.publications.map(p=>p.locationId),['fi']);
+});
+
+test('same-location recovery never issues a profile after the operation is superseded',async()=>{
+  let h;
+  h=harness({supportsVless:false,serverSelectionMode:'auto',hotProfile:true,
+    nativeError:()=>Object.assign(new Error('VPN traffic verification timed out.'),{code:'VPN_VERIFICATION_TIMEOUT'}),
+    disconnectWait:()=>h.invalidate()});
+  await assert.rejects(h.flow.connectCurrentVpn(),/superseded/);
+  assert.deepEqual(h.locations,['de']);assert.equal(h.publications.length,0);
 });

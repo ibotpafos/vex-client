@@ -20,6 +20,10 @@ type HandshakeVerificationOptions = {
 
 const defaultHandshakePollMs = 100;
 
+class VpnVerificationTimeoutError extends Error {
+  readonly code = 'VPN_VERIFICATION_TIMEOUT';
+}
+
 export async function waitForVerifiedVpnConnection(
   initialStatus: VpnStatus,
   readStatus: () => Promise<VpnStatus>,
@@ -54,7 +58,7 @@ export async function waitForVerifiedVpnConnection(
   const deadline = now() + timeoutMs;
   const remaining = () => {
     const budget = deadline - now();
-    if (budget <= 0) throw new Error(timeoutMessage);
+    if (budget <= 0) throw new VpnVerificationTimeoutError(timeoutMessage);
     return budget;
   };
   let latestStatus = initialStatus;
@@ -79,7 +83,7 @@ export async function waitForVerifiedVpnConnection(
     }
   }
 
-  throw new Error(timeoutMessage);
+  throw new VpnVerificationTimeoutError(timeoutMessage);
 }
 
 async function withDeadline<T>(operation: () => Promise<T>, timeoutMs: number,
@@ -90,7 +94,7 @@ async function withDeadline<T>(operation: () => Promise<T>, timeoutMs: number,
     return await Promise.race([
       Promise.resolve().then(operation),
       new Promise<never>((_, reject) => {
-        cancel = scheduleTimeout(timeoutMs, () => reject(new Error(timeoutMessage)));
+        cancel = scheduleTimeout(timeoutMs, () => reject(new VpnVerificationTimeoutError(timeoutMessage)));
       }),
     ]);
   } finally {

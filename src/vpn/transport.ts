@@ -12,7 +12,7 @@ export function canFallbackVpnProtocol(error: unknown, phase: 'profile' | 'nativ
   // Only a non-creating capability refusal is definitive; 503 can follow token issuance.
   if (coded?.code === 'protocol_not_supported' && (coded.status === 404 || coded.status === 501)) return true;
   // An unknown issuance result, authorization/key error or live native timeout is terminal.
-  if (phase !== 'native' || (coded?.code && coded.code !== 'VPN_CONNECT_FAILED') || coded?.status) return false;
+  if (phase !== 'native' || (coded?.code && coded.code !== 'VPN_CONNECT_FAILED' && coded.code !== 'VPN_VERIFICATION_TIMEOUT') || coded?.status) return false;
   return isVpnTransportFallbackError(error);
 }
 

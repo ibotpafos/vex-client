@@ -461,26 +461,59 @@ export function useVpnConnectionFlow({
       }
       lastConnectError = error;
       if (protocol) {
-        const alternate = allowAutomaticLocationFallback && protocol === 'amneziawg' && nativeDispatched
-          && serverSelectionMode === 'auto' && requestedLocationId === undefined && canFallbackVpnProtocol(error, 'native')
-          ? chooseBestVpnLocation(protocolLocations.filter((location) => location.id !== profileLocationId))
-          : undefined;
-        if (!alternate) throw error;
-        const latest = await getVpnStatus({ fresh: true });
-        requireCurrentOperation();
-        if (latest.state === 'connected' && latest.verified === true) throw error;
-        // A different location can move the peer. Only issue it after a settled stop.
-        onFailurePhase?.('profile');
-        const stopped = await disconnectVpn({ releaseAntiLeak: !antiLeakEnabled });
-        requireCurrentOperation();
-        if (!isSettledVpnDisconnect(stopped)) throw error;
-        const alternateProfile = await resolveCurrentProfile(alternate.id, {
-          forceRefresh: true,
-          preferCached: false,
-          requestPermission: false,
-        });
-        connected = await connectCurrentProfile(alternateProfile);
-        connectedLocationId = alternate.id;
+        let failure = error;
+        const timeoutCode = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+        if (Platform.OS === 'android' && allowAutomaticLocationFallback && protocol === 'amneziawg'
+          && nativeDispatched && profile.hotProfileUsed
+          && (timeoutCode === 'VPN_CONNECT_TIMEOUT' || timeoutCode === 'VPN_VERIFICATION_TIMEOUT')) {
+          const latest = await getVpnStatus({ fresh: true });
+          requireCurrentOperation();
+          if (latest.state === 'connected' && latest.verified === true) throw error;
+          onFailurePhase?.('profile');
+          const stopped = await disconnectVpn({ releaseAntiLeak: !antiLeakEnabled });
+          requireCurrentOperation();
+          if (!isSettledVpnDisconnect(stopped)) throw error;
+
+          // Repair only the location the user is already trying. An ambiguous
+          // issuance failure must not authorize a different placement.
+          const fresh = await resolveCurrentProfile(profileLocationId, {
+            forceRefresh: true,
+            preferCached: false,
+            requestPermission: false,
+          });
+          if (!androidVpnProfileWithinBinderBudget(Platform.OS, fresh.config)) {
+            throw new Error('Android VPN profile exceeds the safe route limit. Refresh the profile before connecting.');
+          }
+          try {
+            connected = await connectCurrentProfile(fresh);
+          } catch (retryError) {
+            requireCurrentOperation();
+            if (!isVpnTransportFallbackError(retryError)) throw retryError;
+            failure = retryError;
+          }
+        }
+        if (!connected) {
+          const alternate = allowAutomaticLocationFallback && protocol === 'amneziawg' && nativeDispatched
+            && serverSelectionMode === 'auto' && requestedLocationId === undefined && canFallbackVpnProtocol(failure, 'native')
+            ? chooseBestVpnLocation(protocolLocations.filter((location) => location.id !== profileLocationId))
+            : undefined;
+          if (!alternate) throw failure;
+          const latest = await getVpnStatus({ fresh: true });
+          requireCurrentOperation();
+          if (latest.state === 'connected' && latest.verified === true) throw failure;
+          // A different location can move the peer. Only issue it after a settled stop.
+          onFailurePhase?.('profile');
+          const stopped = await disconnectVpn({ releaseAntiLeak: !antiLeakEnabled });
+          requireCurrentOperation();
+          if (!isSettledVpnDisconnect(stopped)) throw failure;
+          const alternateProfile = await resolveCurrentProfile(alternate.id, {
+            forceRefresh: true,
+            preferCached: false,
+            requestPermission: false,
+          });
+          connected = await connectCurrentProfile(alternateProfile);
+          connectedLocationId = alternate.id;
+        }
       }
     }
 

@@ -17,19 +17,27 @@ function violations(value, packageValue = packageConfig) {
   if (value.permissions?.contents !== 'read' || Object.values(value.permissions ?? {}).includes('write')) failures.push('read-only permissions');
   if (!value.on?.pull_request || !value.on?.push || !Object.hasOwn(value.on ?? {}, 'workflow_dispatch')) failures.push('PR/main/manual triggers');
   if (!value.concurrency?.group || value.concurrency?.['cancel-in-progress'] !== true) failures.push('bounded concurrency');
-  const paths = value.on?.pull_request?.paths ?? [];
-  for (const scope of ['src/**', 'app/**', 'assets/**', 'modules/**', 'native-routing/**', 'scripts/**']) {
-    if (!paths.includes(scope)) failures.push(`trigger coverage: ${scope}`);
-  }
-  for (const excluded of ['ios', 'windows']) {
-    if (value.jobs?.[excluded]) failures.push(`paused/absent client lane: ${excluded}`);
-  }
+  const pr = value.on?.pull_request ?? {};
+  if (pr.paths || pr['paths-ignore'] || JSON.stringify(pr.branches) !== '["main"]'
+    || !pr.types?.includes('ready_for_review')) failures.push('every PR to main has a required result');
+  if (value.jobs?.ios) failures.push('paused/absent client lane: ios');
+  const scope = value.jobs?.scope;
+  if (!scope?.if?.includes('github.event.pull_request.head.repo.full_name == github.repository')
+    || !scope?.steps?.some(step => step.run?.includes('python3 scripts/client_merge_gate.py scope'))
+    || scope?.steps?.[0]?.with?.['persist-credentials'] !== false) failures.push('read-only same-repository scope');
+  const windows = value.jobs?.windows;
+  if (windows?.uses !== './.github/workflows/native-windows-ci.yml' || windows?.secrets
+    || windows?.needs !== 'scope' || windows?.if !== "needs.scope.outputs.windows == 'true'") failures.push('unsigned reusable Windows checks');
+  const merge = value.jobs?.merge_gate;
+  if (merge?.name !== 'Client required merge checks' || !merge?.if?.startsWith('always()')
+    || JSON.stringify(merge?.needs) !== '["scope","shared","android","macos","windows"]'
+    || !merge?.steps?.some(step => step.run === 'python3 scripts/client_merge_gate.py verify')) failures.push('fail-closed required merge gate');
   for (const [lane, runner] of Object.entries(lanes)) {
     const job = value.jobs?.[lane];
     if (!job) { failures.push(`missing client lane: ${lane}`); continue; }
     if (job['runs-on'] !== runner) failures.push(`standard hosted runner: ${lane}`);
     if (!(job['timeout-minutes'] > 0 && job['timeout-minutes'] <= 60)) failures.push(`bounded timeout: ${lane}`);
-    if (!job.if?.includes('github.event.pull_request.head.repo.full_name == github.repository')) failures.push(`fork guard: ${lane}`);
+    if (job.needs !== 'scope' || !job.if?.includes('github.event.pull_request.head.repo.full_name == github.repository')) failures.push(`fork guard: ${lane}`);
     if (Object.values(job.permissions ?? {}).includes('write')) failures.push(`job write permissions: ${lane}`);
     const checkouts = (job.steps ?? []).filter(step => step.uses?.startsWith('actions/checkout@'));
     if (checkouts.length !== 1 || checkouts[0].with?.['persist-credentials'] !== false) failures.push(`credential-free checkout: ${lane}`);
@@ -100,6 +108,9 @@ if (failures.length) {
   // Exercise actual negative configurations, not merely the happy path.
   const mutations = [
     value => { delete value.jobs.android; },
+    value => { delete value.jobs.merge_gate; },
+    value => { value.jobs.windows.secrets = 'inherit'; },
+    value => { value.on.pull_request.paths = ['src/**']; },
     value => { value.jobs.ios = structuredClone(value.jobs.macos); },
     value => { value.jobs.windows = structuredClone(value.jobs.macos); },
     value => { value.jobs.android['runs-on'] = 'ubuntu-latest-16-cores'; },

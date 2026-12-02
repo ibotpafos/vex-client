@@ -4,24 +4,8 @@ name: Native Reliability CI
 # never signs, publishes, uploads release artifacts or accesses production secrets.
 on:
   pull_request:
-    paths:
-      - "src/**"
-      - "app/**"
-      - "assets/**"
-      - "modules/**"
-      - "native-routing/**"
-      - "tests/**"
-      - "scripts/**"
-      - "android/**"
-      - "ios/**"
-      - "macos-native/**"
-      - "patches/**"
-      - "package.json"
-      - "package-lock.json"
-      - "app.json"
-      - "app.config.*"
-      - "*config*"
-      - ".github/workflows/native-reliability-ci.yml"
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
     paths:
@@ -36,6 +20,7 @@ on:
       - "ios/**"
       - "macos-native/**"
       - "patches/**"
+      - "versions.json"
       - "package.json"
       - "package-lock.json"
       - "app.json"
@@ -57,9 +42,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Classify client checks
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.scope.outputs.native }}
+      windows: ${{ steps.scope.outputs.windows }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Determine required lanes
+        id: scope
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 -m unittest discover -s tests -p test_client_merge_gate.py
+          python3 -m unittest discover -s tests -p test_client_release_intent.py
+          python3 scripts/client_merge_gate.py scope
+          if [[ "$IS_PR" == true ]]; then
+            python3 scripts/client_release_intent.py --base "$BASE_COMMIT"
+          fi
+
   shared:
     name: Shared recovery contract
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: scope
+    if: needs.scope.outputs.native == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -98,7 +110,8 @@ jobs:
 
   android:
     name: Android network recovery
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: scope
+    if: needs.scope.outputs.native == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -135,7 +148,8 @@ jobs:
 
   macos:
     name: macOS affected suites
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: scope
+    if: needs.scope.outputs.native == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     # Expo 57 requires Xcode 26.4+; the standard macOS 26 image supplies 26.6.
     runs-on: macos-26
     timeout-minutes: 60
@@ -229,3 +243,55 @@ jobs:
         timeout-minutes: 40
         # The owned fixture enforces the reviewed tracked lock with --deployment.
         run: bash scripts/test_ios_simulator_build.sh
+
+
+  windows:
+    needs: scope
+    if: needs.scope.outputs.windows == 'true'
+    uses: ./.github/workflows/native-windows-ci.yml
+
+  merge_gate:
+    name: Client required merge checks
+    needs: [scope, shared, android, macos, windows]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require each applicable native check
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          RUN_NATIVE: ${{ needs.scope.outputs.native }}
+          RUN_WINDOWS: ${{ needs.scope.outputs.windows }}
+          SHARED_RESULT: ${{ needs.shared.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          MACOS_RESULT: ${{ needs.macos.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+        run: python3 scripts/client_merge_gate.py verify
+
+
+  release_intent:
+    name: Record checked versioned release intent
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [shared, android, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Plan against previous main, without credentials
+        id: intents
+        env:
+          BASE_COMMIT: ${{ github.event.before }}
+        run: python3 scripts/client_release_intent.py --base "$BASE_COMMIT" --output "$RUNNER_TEMP/client-release-intent.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: steps.intents.outputs.intent_count == '1' || steps.intents.outputs.intent_count == '2'
+        with:
+          name: client-release-intent-${{ github.sha }}
+          path: ${{ runner.temp }}/client-release-intent.json
+          if-no-files-found: error
+          retention-days: 7

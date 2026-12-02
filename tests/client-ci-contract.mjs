@@ -16,7 +16,13 @@ function violations(value, packageValue = packageConfig) {
     || autolinking?.buildFromSource !== undefined || autolinking?.android?.buildFromSource !== undefined) failures.push('iOS-only relocatable ExpoModulesCore source selection');
   if (value.permissions?.contents !== 'read' || Object.values(value.permissions ?? {}).includes('write')) failures.push('read-only permissions');
   if (!value.on?.pull_request || !value.on?.push || !Object.hasOwn(value.on ?? {}, 'workflow_dispatch')) failures.push('PR/main/manual triggers');
-  if (!value.concurrency?.group || value.concurrency?.['cancel-in-progress'] !== true) failures.push('bounded concurrency');
+  const concurrency = value.concurrency;
+  if (concurrency?.group !== '\${{ github.workflow }}-\${{ github.event_name }}-\${{ github.event_name == \'pull_request\' && github.ref || github.sha }}'
+    || concurrency?.['cancel-in-progress'] !== "\${{ github.event_name == 'pull_request' }}") failures.push('cancel obsolete PR runs, never another main commit');
+  const push = value.on?.push ?? {};
+  if (JSON.stringify(push.branches) !== '["main"]' || push.paths || push['paths-ignore']) failures.push('every main push is eligible for classification');
+  if (JSON.stringify(value.jobs?.release_intent?.needs) !== '["scope","shared","android"]'
+    || value.jobs?.release_intent?.if !== "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.scope.outputs.intent_count == '1'") failures.push('only checked version bumps can produce release intent');
   const pr = value.on?.pull_request ?? {};
   if (pr.paths || pr['paths-ignore'] || JSON.stringify(pr.branches) !== '["main"]'
     || JSON.stringify(pr.types) !== '["opened","synchronize","reopened"]') failures.push('every PR to main has a required result');
@@ -96,6 +102,10 @@ if (failures.length) {
     value => { delete value.jobs.merge_gate; },
     value => { value.jobs.macos.if = 'always()'; },
     value => { value.on.pull_request.paths = ['src/**']; },
+    value => { value.on.push.paths = ['src/**']; },
+    value => { value.concurrency.group = '\${{ github.workflow }}-\${{ github.ref }}'; },
+    value => { value.concurrency['cancel-in-progress'] = true; },
+    value => { value.jobs.release_intent.needs = ['scope']; },
     value => { value.jobs.ios = structuredClone(value.jobs.macos); },
     value => { value.jobs.windows = structuredClone(value.jobs.macos); },
     value => { value.jobs.android['runs-on'] = 'ubuntu-latest-16-cores'; },

@@ -22,6 +22,14 @@ class ReleaseIntentTest(unittest.TestCase):
         after["native_macos"].update(version="0.1.92", build=122)
         self.assertEqual(select_intents(self.base, after), ["android-v1.0.96"])
 
+    def test_adjacent_main_commits_plan_only_the_exact_version_bump(self):
+        bump = copy.deepcopy(self.base)
+        bump["android"]["version"] = "1.0.96"
+        following = copy.deepcopy(bump)
+        following["android"]["release_notes"] = "Independent ordinary change"
+        adjacent_pushes = ((self.base, bump), (bump, following))
+        self.assertEqual([select_intents(*push) for push in adjacent_pushes], [["android-v1.0.96"], []])
+
     def test_desktop_version_does_not_trigger_automatic_release(self):
         after = copy.deepcopy(self.base)
         after["native_macos"].update(version="0.1.92", build=122)

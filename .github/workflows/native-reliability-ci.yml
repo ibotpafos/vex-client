@@ -8,25 +8,6 @@ on:
     types: [opened, synchronize, reopened]
   push:
     branches: [main]
-    paths:
-      - "src/**"
-      - "app/**"
-      - "assets/**"
-      - "modules/**"
-      - "native-routing/**"
-      - "tests/**"
-      - "scripts/**"
-      - "android/**"
-      - "ios/**"
-      - "macos-native/**"
-      - "patches/**"
-      - "versions.json"
-      - "package.json"
-      - "package-lock.json"
-      - "app.json"
-      - "app.config.*"
-      - "*config*"
-      - ".github/workflows/native-reliability-ci.yml"
   workflow_dispatch:
     inputs:
       run_macos:
@@ -41,9 +22,11 @@ on:
 permissions:
   contents: read
 
+# Superseded PR runs are disposable. Each merged SHA must retain its check
+# and release signal even if another PR lands before the checks finish.
 concurrency:
-  group: native-reliability-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:
@@ -54,6 +37,7 @@ jobs:
     outputs:
       shared: ${{ steps.scope.outputs.shared }}
       android: ${{ steps.scope.outputs.android }}
+      intent_count: ${{ steps.scope.outputs.intent_count }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -219,8 +203,8 @@ jobs:
 
   release_intent:
     name: Record checked versioned release intent
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [shared, android]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.scope.outputs.intent_count == '1'
+    needs: [scope, shared, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

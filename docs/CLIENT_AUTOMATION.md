@@ -29,6 +29,9 @@ release-intent artifact. The exact merged source and its previous main commit
 are recorded after the normal shared/Android checks; Android versionCode
 and package are validated by the existing release planner. An unchanged
 candidate, notes-only edits, ordinary fixes, and docs cannot request a release.
+Main pushes are grouped by their exact commit to prevent a later merge
+from canceling a pending or running release check. Superseded PR runs
+are still canceled.
 
 The artifact is a **read-only signal**, not authorization and never triggers
 signing or production from public PR CI. The private release controller must

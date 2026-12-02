@@ -25,7 +25,7 @@ function violations(value, packageValue = packageConfig) {
     || value.jobs?.release_intent?.if !== "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.scope.outputs.intent_count == '1'") failures.push('only checked version bumps can produce release intent');
   const pr = value.on?.pull_request ?? {};
   if (pr.paths || pr['paths-ignore'] || JSON.stringify(pr.branches) !== '["main"]'
-    || JSON.stringify(pr.types) !== '["opened","synchronize","reopened"]') failures.push('every PR to main has a required result');
+    || JSON.stringify(pr.types) !== '["opened","synchronize","reopened","edited"]') failures.push('every PR to main has a required result');
   if (value.jobs?.ios || value.jobs?.windows) failures.push('paused desktop/iOS builds cannot run automatically');
   const scope = value.jobs?.scope;
   if (!scope?.if?.includes('github.event.pull_request.head.repo.full_name == github.repository')
@@ -102,6 +102,7 @@ if (failures.length) {
     value => { delete value.jobs.merge_gate; },
     value => { value.jobs.macos.if = 'always()'; },
     value => { value.on.pull_request.paths = ['src/**']; },
+    value => { value.on.pull_request.types = value.on.pull_request.types.filter(kind => kind !== 'edited'); },
     value => { value.on.push.paths = ['src/**']; },
     value => { value.concurrency.group = '\${{ github.workflow }}-\${{ github.ref }}'; },
     value => { value.concurrency['cancel-in-progress'] = true; },

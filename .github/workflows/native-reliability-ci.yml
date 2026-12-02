@@ -5,7 +5,8 @@ name: Native Reliability CI
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    # Also validate a PR retargeted to main; do not emit a skipped required check.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   workflow_dispatch:

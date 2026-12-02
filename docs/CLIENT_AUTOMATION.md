@@ -4,7 +4,8 @@
 
 `Native Reliability CI` reports `Client required merge checks` on every
 same-repository pull request into `main`; no workflow-level PR path filter
-can hide that check. The scope reads the actual merge candidate. A narrow
+can hide that check. Pull-request edits are included so retargeting to main
+starts the required result. The scope reads the actual merge candidate. A narrow
 Markdown-only change skips native work, while executable and unfamiliar
 paths require shared checks and Android when relevant. Windows is not a
 supported client and macOS is not part of routine CI; neither platform starts

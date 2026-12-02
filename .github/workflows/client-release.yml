@@ -92,11 +92,11 @@ jobs:
     needs:
       - prepare
       - quality
-    if: needs.prepare.outputs.platform == 'android' && needs.prepare.outputs.dry_run == 'false' && github.ref_type == 'tag'
+    if: &android_release_tag needs.prepare.outputs.platform == 'android' && needs.prepare.outputs.dry_run == 'false' && github.ref_type == 'tag'
     environment: client-release-signing
     runs-on: ubuntu-24.04
     timeout-minutes: 70
-    env:
+    env: &android_build_env
       VEX_RELEASE_USE_LOCAL_CACHE: "1"
       VEX_LOCAL_RELEASE_CACHE_ROOT: ${{ github.workspace }}/.ci-cache
       VEX_LOCAL_CACHE_MOVE_EXISTING: "0"
@@ -110,26 +110,32 @@ jobs:
         with:
           name: release-plan
           path: .
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+      - &setup_android_node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: "22"
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+      - &setup_android_java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: temurin
           java-version: "17"
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+      - &setup_android_go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: "1.26.11"
           cache: false
-      - run: npm ci
-      - name: Install locked Android SDK
+      - &install_android_dependencies
+        run: npm ci
+      - &install_locked_android_sdk
+        name: Install locked Android SDK
         run: |-
           set -euo pipefail
           bash scripts/install_android_sdk_components.sh
           echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
-      - name: Reserve disk space for Android native compilation
+      - &reserve_android_disk
+        name: Reserve disk space for Android native compilation
         run: python3 scripts/prepare_android_release_runner.py --execute
-      - name: Build, verify signer and native unit suites
+      - name: Build and verify signer
         env:
           ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
           VEX_UPLOAD_STORE_PASSWORD: ${{ secrets.VEX_UPLOAD_STORE_PASSWORD }}
@@ -147,7 +153,6 @@ jobs:
           python3 -c 'import base64,os; open(os.environ["VEX_UPLOAD_STORE_FILE"],"wb").write(base64.b64decode(os.environ["ANDROID_RELEASE_KEYSTORE_BASE64"],validate=True))'
           export EXPO_PUBLIC_SENTRY_RELEASE="vex-android@${{ needs.prepare.outputs.version }}+${{ needs.prepare.outputs.build }}"
           npm run android:release -- --no-daemon
-          (cd android && ./gradlew :app:testDebugUnitTest --no-daemon)
       - name: Bind separately retained R8 mapping to the signed APK
         env:
           RELEASE_SOURCE_COMMIT: ${{ needs.prepare.outputs.source_commit }}
@@ -205,6 +210,25 @@ jobs:
       - name: Always remove signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/vex-release.jks"
+  android_tests:
+    name: Test Android native unit suites
+    needs:
+      - prepare
+      - quality
+    if: *android_release_tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: *android_build_env
+    steps:
+      - *release_checkout
+      - *setup_android_node
+      - *setup_android_java
+      - *setup_android_go
+      - *install_android_dependencies
+      - *install_locked_android_sdk
+      - *reserve_android_disk
+      - name: Run Android native unit suites
+        run: cd android && ./gradlew :app:testDebugUnitTest --no-daemon
   macos:
     name: Build signed native macOS
     needs:
@@ -309,8 +333,12 @@ jobs:
       - prepare
       - quality
       - android
+      - android_tests
       - macos
-    if: always() && needs.prepare.result == 'success' && needs.quality.result == 'success' && needs.prepare.outputs.dry_run == 'false' && (needs.android.result == 'success' || needs.macos.result == 'success')
+    if: >-
+      always() && needs.prepare.result == 'success' && needs.quality.result == 'success' && needs.prepare.outputs.dry_run == 'false' &&
+      ((needs.prepare.outputs.platform == 'android' && needs.android.result == 'success' && needs.android_tests.result == 'success') ||
+      (needs.prepare.outputs.platform == 'macos' && needs.macos.result == 'success'))
     environment: client-release-publish
     runs-on: ubuntu-24.04
     timeout-minutes: 35

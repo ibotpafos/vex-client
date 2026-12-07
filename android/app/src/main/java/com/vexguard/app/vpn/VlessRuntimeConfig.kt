@@ -38,6 +38,12 @@ internal object VlessRuntimeConfig {
     val security = stream.optString("security")
     if (capability == GRPC_REALITY_CAPABILITY) {
       require(stream.optString("network") == "grpc" && security == "reality")
+      val peers = outbound.getJSONObject("settings").getJSONArray("vnext")
+      require(peers.length() == 1)
+      val peer = peers.getJSONObject(0)
+      val port = peer.opt("port") as? Number
+      require(peer.opt("address") == "127.0.0.1" && port != null &&
+        port.toDouble() == port.toInt().toDouble() && port.toInt() in 1..65535)
       val grpc = stream.optJSONObject("grpcSettings") ?: throw IllegalArgumentException("Missing gRPC settings.")
       require((grpc.opt("serviceName") as? String)?.isNotBlank() == true)
       val reality = stream.optJSONObject("realitySettings") ?: throw IllegalArgumentException("Missing REALITY settings.")

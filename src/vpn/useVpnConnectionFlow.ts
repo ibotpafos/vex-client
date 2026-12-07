@@ -57,6 +57,7 @@ import { prepareClientNetworkDiagnostics, uploadClientDiagnostics } from '@/diag
 import { submitClientDiagnostics, type VpnLocation } from '@/api/vexApi';
 import { dynamicRouteRuntime } from '@/vpn/dynamicRouteRuntime';
 import { routeTransport, type DynamicRouteAttempt, type DynamicRouteCandidate } from '@/vpn/dynamicRouteCore';
+import { realityLabEnabled } from './realityLab';
 import { canFallbackVpnProtocol, normalizeVpnTransport, type VpnTransport, type VpnTransportPreference } from './transport';
 import type { VpnRoutingMode } from './routingPolicy';
 import type { VpnProfile } from '@/vpn/profile';
@@ -641,7 +642,9 @@ export function useVpnConnectionFlow({
     const vlessAvailable = supportsNativeVless() && supportsVless === true;
     const first = evidence?.userId === session?.user.id && evidence?.isCurrent() && (evidence.transport !== 'vless' || vlessAvailable)
       ? evidence.transport : 'amneziawg';
-    const protocols: VpnTransport[] = vlessAvailable
+    const lab = realityLabEnabled();
+    if (lab && !vlessAvailable) throw new Error('Тестовый REALITY требует доступного VLESS.');
+    const protocols: VpnTransport[] = lab ? ['vless'] : vlessAvailable
       ? [first, first === 'vless' ? 'amneziawg' : 'vless'] : ['amneziawg'];
     for (const [index, protocol] of protocols.entries()) {
       requireCurrent();

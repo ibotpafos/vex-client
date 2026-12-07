@@ -36,6 +36,9 @@ export function parseVlessProfileResponse(value: unknown, deviceId: string, loca
   if (stream.network !== (grpc ? 'grpc' : 'xhttp') || stream.security !== (grpc ? 'reality' : 'tls') ||
       !settings || typeof settings !== 'object' || Array.isArray(settings) ||
       (settings.allowInsecure !== undefined && settings.allowInsecure !== false)) throw invalidProfile();
+  const vnext = outbound.settings?.vnext;
+  if (grpc && (!Array.isArray(vnext) || vnext.length !== 1 || vnext[0]?.address !== '127.0.0.1' ||
+      !Number.isInteger(vnext[0]?.port) || vnext[0].port < 1 || vnext[0].port > 65535)) throw invalidProfile();
   if (grpc && (!stream.grpcSettings || typeof stream.grpcSettings !== 'object' || Array.isArray(stream.grpcSettings) ||
       typeof stream.grpcSettings.serviceName !== 'string' || !stream.grpcSettings.serviceName.trim())) throw invalidProfile();
   return row as VlessProfileResponse;

@@ -152,7 +152,7 @@ class VlessVpnService : VpnService() {
 
   private fun connect(data: Bundle, order: Long) {
     check(!destroyed) { "VLESS service stopped." }
-    val admitted = VlessRuntimeConfig.admit(data.getString(VlessVpnIpc.CONFIG).orEmpty(), data.getString(VlessVpnIpc.ROUTING).orEmpty())
+    val admitted = VlessBuildAdmission.admit(data.getString(VlessVpnIpc.CONFIG).orEmpty(), data.getString(VlessVpnIpc.ROUTING).orEmpty())
     val selectedOnly = data.getBoolean(VlessVpnIpc.SELECTED_ONLY)
     val applications = VlessApplicationSelection.admit(this, data.getStringArrayList(VlessVpnIpc.PACKAGES).orEmpty(), selectedOnly)
     val attempt = data.getString(VlessVpnIpc.INTENT).orEmpty()

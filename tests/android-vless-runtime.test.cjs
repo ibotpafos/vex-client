@@ -35,7 +35,7 @@ const vlessProfile = () => ({ transport: 'vless', config, locationId: 'de', devi
 test('gRPC/REALITY needs its exact explicit capability and preserves outbound restrictions', () => {
   const grpc = {network:'grpc', security:'reality', grpcSettings:{serviceName:'fixture'}, realitySettings:{}};
   const candidate = (streamSettings, extra = {}) => ({...response(), config:JSON.stringify({
-    outbounds:[{protocol:'vless', streamSettings, ...extra}],
+    outbounds:[{protocol:'vless', settings:{vnext:[{address:'127.0.0.1',port:9443}]}, streamSettings, ...extra}],
   })});
   const parse = (value, capability) => parseVlessProfileResponse(value, 'device', 'de', Date.now(), capability);
   const capability = 'vless-grpc-reality-v1';
@@ -48,6 +48,7 @@ test('gRPC/REALITY needs its exact explicit capability and preserves outbound re
     candidate({...grpc, realitySettings:{allowInsecure:true}}),
     candidate({...grpc, sockopt:{dialerProxy:'direct'}}),
     candidate(grpc, {proxySettings:{tag:'direct'}}),
+    candidate(grpc, {settings:{vnext:[{address:'198.51.100.10',port:443}]}}),
   ]) assert.throws(() => parse(invalid, capability), /VLESS-профиль/);
   assert.throws(() => parse(response(), capability), /VLESS-профиль/);
 });
@@ -188,7 +189,7 @@ test('VLESS recovery reissues its own profile and fails over without WG key rota
   assert.equal(resolutions.every(row=>row.transport==='vless'),true);
 });
 
-function apiHarness({devices=[device],reply=response(),guard=()=>true,legacy=false,lostRegistration=false,onRegister=()=>{}}={}) {
+function apiHarness({devices=[device],reply=response(),guard=()=>true,legacy=false,lostRegistration=false,onRegister=()=>{},lab=false,origins=[]}={}) {
   const calls=[];let pending=legacy,failRegistration=lostRegistration,confirmations=0;
   const identity=()=>({installationId:'physical',externalDeviceId:'physical',keyScope:'account-key',legacyOwnedDeviceId:legacy?'device':undefined,
     legacyRegistrationPending:pending,keyPair:{privateKey:'PRIVATE_FIXTURE',publicKey:'PUBLIC_FIXTURE',keyEpoch:1}});
@@ -196,6 +197,7 @@ function apiHarness({devices=[device],reply=response(),guard=()=>true,legacy=fal
     provisioning_mode:row.provisioningMode,client_key_ownership:row.clientKeyOwnership,platform:row.platform,public_key:'PUBLIC_FIXTURE',psk_epoch:1});
   const prepared=raw('src/api/vpn.ts','preparedVlessTunnel',{
     Platform:{OS:'android'},requireVpnLocationId:value=>value,parseVlessProfileResponse,ApiRequestError,...sessionOperation,
+    realityLabEnabled:()=>lab, apiOrigins:origins, VLESS_GRPC_REALITY_CAPABILITY:'vless-grpc-reality-v1',
     getOrCreateVpnAccountIdentity:async()=>identity(),withVpnAccountIdentity:async(_options,operation)=>operation(identity()),
     pendingVpnAccountKeyPair:async()=>undefined,confirmVpnAccountRegistration:async()=>{confirmations++;pending=false;},
     nativeVpnDeviceForClient:load('src/vpn/nativeDeviceSelection.ts',{'./locationId':{comparableVpnLocationId:id=>id}}).nativeVpnDeviceForClient,
@@ -226,6 +228,24 @@ test('VLESS works while the AWG profile endpoint is unavailable, without WG prof
   assert.equal(JSON.stringify(h.calls).includes('PRIVATE_FIXTURE'),false);
 });
 
+test('debug API capability stays on loopback and a mismatched response triggers no fallback', async () => {
+  const gated=apiHarness({lab:true,origins:['https://api.vexguard.app','https://api2.vexguard.app']});
+  await assert.rejects(gated.run(), /локальный API/);
+  assert.deepEqual(gated.calls, []);
+  const local={lab:true,origins:['http://127.0.0.1:8090']};
+  const mismatch=apiHarness(local);
+  await assert.rejects(mismatch.run(), /VLESS-профиль/);
+  assert.deepEqual(mismatch.calls.map(row=>row.path), ['/v1/devices','/v1/vpn/vless-profile']);
+  assert.equal(mismatch.calls[1].options.body.transport_capability,'vless-grpc-reality-v1');
+  const grpcConfig=JSON.stringify({outbounds:[{protocol:'vless',settings:{vnext:[{address:'127.0.0.1',port:9443}]},streamSettings:{network:'grpc',security:'reality',
+    grpcSettings:{serviceName:'fixture'},realitySettings:{}}}]});
+  const matched=apiHarness({...local,reply:{...response(),config:grpcConfig}});
+  assert.equal((await matched.run()).config,grpcConfig);
+  const release=apiHarness({reply:{...response(),config:grpcConfig}});
+  await assert.rejects(release.run(), /VLESS-профиль/);
+  assert.equal(release.calls[1].options.body.transport_capability,'vless-xhttp-v1');
+});
+
 test('first VLESS use registers the existing physical native identity with a public key only', async () => {
   const h=apiHarness({devices:[]});await h.run();
   assert.deepEqual(h.calls.map(row=>row.path),['/v1/devices','/v1/devices/register','/v1/vpn/vless-profile']);
@@ -244,6 +264,7 @@ function connectionFlowHarness({cancelOnRead=false}={}) {
   let cancelled=false,reads=0;const calls=[];
   const fallback=pure('connectionFallback');
   const hook=raw('src/vpn/useVpnConnectionFlow.ts','useVpnConnectionFlow',{
+    realityLabEnabled:()=>false,
     ...accountFixture({owner:'owner',deviceId:'device'}).api,
     useRef:current=>({current}),useEffect:()=>{},useCallback:callback=>callback,Platform:{OS:'android'},...sessionOperation,
     supportsNativeVless:()=>true,prepareClientNetworkDiagnostics:async()=>{},withTimeout:promise=>promise,vpnProfileAddressMatchesDevice:()=>true,
@@ -607,6 +628,7 @@ function permissionChainHarness({cached=false,nativeFailures=0,missingInitial=fa
   const profileState=profileHook({transport:'vless',routingMode:'full_tunnel',accessToken:'token',userId:'owner',selectedLocationId:'de',
     isCurrentSessionOperation:()=>true,knownEntitlement:paid,hasVpnAccess:true,requestVpnPermission:async()=>{permissions++;return true;}});
   const flowHook=raw('src/vpn/useVpnConnectionFlow.ts','useVpnConnectionFlow',{
+    realityLabEnabled:()=>false,
     ...accountFixture({owner:'owner',deviceId:'device'}).api,
     ...react,...sessionOperation,...profileFallback,...connectFlow,
     supportsNativeVless:()=>true,Platform:{OS:'android'},prepareClientNetworkDiagnostics:async()=>{},withTimeout:promise=>promise,

@@ -41,7 +41,7 @@ payload and disables redirects and retries.
 
 ### Lease expiry evidence
 
-The API deadline is retained in the JS VLESS profile for admission/cache
+The previous build retained in the JS VLESS profile for admission/cache
 checks. The native call receives the configuration and routing but no deadline.
 A successful native probe therefore remains fresh for up to 30 seconds in a
 new snapshot, unless another probe or a core/network event invalidates it first.
@@ -57,3 +57,11 @@ deadline to the native connection generation and fence probe confirmation and
 recovery on it while retaining capture. Ordinary XHTTP has a renewable
 controller lease, so the profile timestamp is not a hard disconnection deadline
 for the release path.
+
+The opted-in client now passes the API deadline as integer epoch milliseconds in
+the existing routing envelope. Missing or expired deadlines are rejected by
+native admission. The verification state invalidates at the deadline even
+during a probe. The owning attempt stops its core and recovery while keeping
+capture. On the emulator, verify that the next fresh native status and UI poll
+no longer show protected after the fixture deadline, that capture stays held,
+and that an old expiry cannot affect a new connection.

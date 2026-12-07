@@ -13,7 +13,17 @@ internal object VlessBuildAdmission {
     if (realityLabEnabled) VlessHttpsProbe.verify(port, user, password, VlessHttpsProbe.labTarget, labTLS, socketChanged)
     else VlessHttpsProbe.verify(port, user, password, socketChanged = socketChanged)
 
-  fun admit(config: String, routing: String): JSONObject = VlessRuntimeConfig.admit(
-    config, routing, if (realityLabEnabled) VlessRuntimeConfig.GRPC_REALITY_CAPABILITY else null,
-  )
+  fun labDeadline(routing: String, now: Long = System.currentTimeMillis()): Long? {
+    if (!realityLabEnabled) return null
+    val value = JSONObject(routing).opt("labExpiresAtEpochMillis")
+    require(value is Number)
+    val deadline = value.toLong()
+    require(value.toDouble() == deadline.toDouble() && deadline > now && deadline <= now + 30_000)
+    return deadline
+  }
+
+  fun admit(config: String, routing: String): JSONObject {
+    labDeadline(routing)
+    return VlessRuntimeConfig.admit(config, routing, if (realityLabEnabled) VlessRuntimeConfig.GRPC_REALITY_CAPABILITY else null)
+  }
 }

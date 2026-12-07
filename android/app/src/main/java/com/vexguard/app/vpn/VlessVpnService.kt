@@ -152,7 +152,9 @@ class VlessVpnService : VpnService() {
 
   private fun connect(data: Bundle, order: Long) {
     check(!destroyed) { "VLESS service stopped." }
-    val admitted = VlessBuildAdmission.admit(data.getString(VlessVpnIpc.CONFIG).orEmpty(), data.getString(VlessVpnIpc.ROUTING).orEmpty())
+    val routing = data.getString(VlessVpnIpc.ROUTING).orEmpty()
+    val deadline = VlessBuildAdmission.labDeadline(routing)
+    val admitted = VlessBuildAdmission.admit(data.getString(VlessVpnIpc.CONFIG).orEmpty(), routing)
     val selectedOnly = data.getBoolean(VlessVpnIpc.SELECTED_ONLY)
     val applications = VlessApplicationSelection.admit(this, data.getStringArrayList(VlessVpnIpc.PACKAGES).orEmpty(), selectedOnly)
     val attempt = data.getString(VlessVpnIpc.INTENT).orEmpty()
@@ -169,7 +171,24 @@ class VlessVpnService : VpnService() {
     check(intentJournal.isCurrent(attempt)) { "VLESS connection intent was superseded." }
     antiLeak = data.getBoolean(VlessVpnIpc.ANTILEAK, true)
     outbound = admitted
-    verification.begin(antiLeak)
+    val lease = verification.begin(antiLeak, deadline)
+    if (deadline != null) scope.launch {
+      while (isActive) {
+        delay((deadline - System.currentTimeMillis()).coerceAtLeast(1))
+        val done = operations.withLock {
+          if (destroyed || ownedAttempt != attempt || verification.lease().connectionId != lease.connectionId) return@withLock true
+          if (!verification.deadlineReached()) return@withLock false
+          enabled = false
+          recoveryJob?.cancel()
+          recoveryJob = null
+          cancelProof()
+          runCatching { stopCore() }
+          outbound = null
+          true
+        }
+        if (done) return@launch
+      }
+    }
     val previousTunnel = tunnel
     try {
       val builder = Builder().setSession("VEX").setMtu(VlessRuntimeConfig.MTU)
@@ -223,7 +242,7 @@ class VlessVpnService : VpnService() {
     val network = selectedNetwork
     val physicalRevision = networkRevision
     verification.invalidate(if (network == null) "network_unavailable" else "probe_pending")
-    if (!enabled || destroyed || network == null || order != commandRevision.get()
+    if (verification.deadlineReached() || !enabled || destroyed || network == null || order != commandRevision.get()
       || !intentJournal.isCurrent(ownedAttempt)) return
     val current = tunnel ?: throw IllegalStateException("VLESS capture is unavailable.")
     val server = outbound ?: throw IllegalStateException("VLESS profile is unavailable.")
@@ -239,12 +258,13 @@ class VlessVpnService : VpnService() {
       // Upstream's Android TUN duplicates its input on success. Lend it an
       // additional duplicate so even its SetNonblock error cleanup cannot
       // close the service-owned fail-closed descriptor.
+      if (verification.deadlineReached()) return
       ParcelFileDescriptor.dup(current.fileDescriptor).use { input ->
         invoke("runXray", VlessRuntimeConfig.build(server, input.fd, socksPort, socksUser, socksPassword))
       }
       coreRunning = true
       coreNetworkRevision = physicalRevision
-      if (!enabled || destroyed || order != commandRevision.get() || !intentJournal.isCurrent(ownedAttempt)) {
+      if (verification.deadlineReached() || !enabled || destroyed || order != commandRevision.get() || !intentJournal.isCurrent(ownedAttempt)) {
         stopCore()
         return
       }
@@ -271,7 +291,7 @@ class VlessVpnService : VpnService() {
   private fun startHealthChecks() {
     healthJob = scope.launch {
       var failures = 0
-      while (isActive && enabled && intentJournal.isCurrent(ownedAttempt)) {
+      while (isActive && enabled && !verification.deadlineReached() && intentJournal.isCurrent(ownedAttempt)) {
         val lease = verification.lease()
         if (coreNetworkRevision != networkRevision) return@launch
         val started = System.nanoTime()

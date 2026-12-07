@@ -28,8 +28,13 @@ internal class VlessVerificationState(
   private var epoch = 0L
   private var reason = "probe_pending"
   private var latency: Long? = null
+  private var deadline: Long? = null
 
-  @Synchronized fun begin(antiLeakEnabled: Boolean): Lease {
+  @Synchronized fun deadlineReached(): Boolean = deadline?.let { now() >= it } == true
+
+  @Synchronized fun begin(antiLeakEnabled: Boolean, labDeadline: Long? = null): Lease {
+    require(labDeadline == null || labDeadline > now())
+    deadline = labDeadline
     connectionId = newId()
     wanted = true
     coreReady = false
@@ -70,7 +75,7 @@ internal class VlessVerificationState(
 
   @Synchronized fun lease() = Lease(connectionId, revision)
 
-  @Synchronized fun isCurrent(value: Lease) = wanted && value == lease()
+  @Synchronized fun isCurrent(value: Lease) = wanted && !deadlineReached() && value == lease()
 
   @Synchronized fun confirm(value: Lease, latencyMs: Long? = null): Boolean {
     if (!isCurrent(value) || !captureHeld || !coreReady) return false
@@ -88,6 +93,7 @@ internal class VlessVerificationState(
 
   @Synchronized fun stop(retainCapture: Boolean) {
     wanted = false
+    deadline = null
     coreReady = false
     epoch = 0
     latency = null
@@ -96,14 +102,15 @@ internal class VlessVerificationState(
   }
 
   @Synchronized fun snapshot(): Snapshot {
-    val fresh = wanted && captureHeld && coreReady && epoch > 0 && now() >= epoch && now() - epoch <= 30_000
+    val expired = deadlineReached()
+    val fresh = !expired && wanted && captureHeld && coreReady && epoch > 0 && now() >= epoch && now() - epoch <= 30_000
     return Snapshot(
-      state = when { !wanted && !captureHeld -> "disconnected"; fresh -> "connected"; captureHeld && (!wanted || reason != "probe_pending") -> "error"; else -> "verifying" },
+      state = when { !wanted && !captureHeld -> "disconnected"; fresh -> "connected"; expired -> "error"; captureHeld && (!wanted || reason != "probe_pending") -> "error"; else -> "verifying" },
       connectionId = connectionId,
       connectionWanted = wanted,
       verified = fresh,
       verificationEpochMillis = if (fresh) epoch else 0,
-      verificationReason = if (fresh || !wanted && !captureHeld) null else if (epoch > 0) "probe_pending" else reason,
+      verificationReason = if (fresh || !wanted && !captureHeld) null else if (expired) "data_plane_failed" else if (epoch > 0) "probe_pending" else reason,
       leakProtection = when { captureHeld && !coreReady -> "blocking"; captureHeld && antiLeak -> "armed"; else -> "off" },
       latencyMs = if (fresh) latency else null,
     )

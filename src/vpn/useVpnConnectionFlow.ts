@@ -246,6 +246,7 @@ export function useVpnConnectionFlow({
             return connectVpn(attempt.config, {
               antiLeakEnabled,
               transport: attempt.transport ?? 'amneziawg',
+              ...(attempt.transport === 'vless' && realityLabEnabled() ? { labLeaseExpiresAt: attempt.expiresAt } : {}),
               routingParameters: attempt.routingParameters,
               routingMode: attempt.routingMode,
               applicationRoutingMode: applicationSelection.mode,

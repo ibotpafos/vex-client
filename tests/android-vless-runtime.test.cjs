@@ -32,6 +32,26 @@ const response = () => ({ schema_version: 1, protocol: 'vless', device_id: 'devi
 const device = { id: 'device', userId: 'owner', status: 'active', externalDeviceId: 'physical', provisioningMode: 'managed_native', clientKeyOwnership: 'client', platform: 'android', protocol: 'amneziawg' };
 const vlessProfile = () => ({ transport: 'vless', config, locationId: 'de', device, expiresAt: response().expires_at, source: 'api', entitlement: paid, routingMode: 'full_tunnel' });
 
+test('gRPC/REALITY needs its exact explicit capability and preserves outbound restrictions', () => {
+  const grpc = {network:'grpc', security:'reality', grpcSettings:{serviceName:'fixture'}, realitySettings:{}};
+  const candidate = (streamSettings, extra = {}) => ({...response(), config:JSON.stringify({
+    outbounds:[{protocol:'vless', streamSettings, ...extra}],
+  })});
+  const parse = (value, capability) => parseVlessProfileResponse(value, 'device', 'de', Date.now(), capability);
+  const capability = 'vless-grpc-reality-v1';
+  assert.throws(() => parse(candidate(grpc)), /VLESS-профиль/);
+  assert.equal(parse(candidate(grpc), capability).protocol, 'vless');
+  for (const invalid of [
+    candidate({...grpc, security:'tls'}),
+    candidate({...grpc, network:'xhttp'}),
+    candidate({...grpc, grpcSettings:{serviceName:''}}),
+    candidate({...grpc, realitySettings:{allowInsecure:true}}),
+    candidate({...grpc, sockopt:{dialerProxy:'direct'}}),
+    candidate(grpc, {proxySettings:{tag:'direct'}}),
+  ]) assert.throws(() => parse(invalid, capability), /VLESS-профиль/);
+  assert.throws(() => parse(response(), capability), /VLESS-профиль/);
+});
+
 test('VLESS response is strictly device/location/version/expiry bound', () => {
   assert.equal(parseVlessProfileResponse(response(), 'device', 'de').config, config);
   for (const patch of [{device_id:'other'}, {location_id:'fi'}, {schema_version:2}, {protocol:'amneziawg'}, {route_id:''},

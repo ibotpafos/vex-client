@@ -21,14 +21,36 @@ class VlessRuntimeConfigTest {
     JSONObject.NULL -> null
     else -> value
   }
-  private fun reject(value: String, routing: String = "{\"mode\":\"full_tunnel\"}") {
+  private fun reject(value: String, routing: String = "{\"mode\":\"full_tunnel\"}", capability: String? = null) {
     try {
-      VlessRuntimeConfig.admit(value, routing)
+      VlessRuntimeConfig.admit(value, routing, capability)
       fail("Unsupported input was admitted")
     } catch (failure: IllegalArgumentException) {
       assertEquals("VLESS configuration or routing policy is unsupported.", failure.message)
       assertNull(failure.cause)
     }
+  }
+
+  @Test fun grpcRealityRequiresExplicitCapabilityAndKeepsProtectedRoutes() {
+    val capability = VlessRuntimeConfig.GRPC_REALITY_CAPABILITY
+    val server = outbound()
+    val stream = JSONObject("""{"network":"grpc","security":"reality","grpcSettings":{"serviceName":"fixture"},"realitySettings":{}}""")
+    server.put("streamSettings", stream)
+    val config = source(server).toString()
+    reject(config)
+    reject(source().toString(), capability = capability)
+    reject(config, "{\"mode\":\"all_except_ru\"}", capability)
+    val admitted = VlessRuntimeConfig.admit(config, "", capability)
+    val runtime = JSONObject(VlessRuntimeConfig.build(admitted, 44, 12345, "fixture-user", "fixture-password"))
+    assertEquals("grpc", runtime.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getString("network"))
+    assertTrue(runtime.getJSONObject("dns").getBoolean("disableFallback"))
+    assertEquals("blackhole", runtime.getJSONArray("outbounds").getJSONObject(2).getString("protocol"))
+    stream.put("security", "tls")
+    reject(source(server).toString(), capability = capability)
+    stream.put("security", "reality").put("network", "xhttp")
+    reject(source(server).toString(), capability = capability)
+    stream.put("network", "grpc").put("sockopt", JSONObject().put("dialerProxy", "direct"))
+    reject(source(server).toString(), capability = capability)
   }
 
   @Test fun xhttpTlsAndCredentialsRemainSemanticallyUnmodified() {

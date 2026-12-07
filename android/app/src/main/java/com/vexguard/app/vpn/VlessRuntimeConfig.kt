@@ -14,14 +14,16 @@ internal object VlessRuntimeConfig {
   const val HEALTH_PATH = "/v1/app/remote-config"
   private const val OUTBOUND_TAG = "vex-vless"
 
-  fun admit(config: String, routing: String): JSONObject = try {
-    admitChecked(config, routing)
+  internal const val GRPC_REALITY_CAPABILITY = "vless-grpc-reality-v1"
+
+  fun admit(config: String, routing: String, capability: String? = null): JSONObject = try {
+    admitChecked(config, routing, capability)
   } catch (_: Exception) {
     // JSON parser diagnostics may quote the original credential-bearing input.
     throw IllegalArgumentException("VLESS configuration or routing policy is unsupported.")
   }
 
-  private fun admitChecked(config: String, routing: String): JSONObject {
+  private fun admitChecked(config: String, routing: String, capability: String?): JSONObject {
     require(config.toByteArray(Charsets.UTF_8).size in 1..MAX_CONFIG_BYTES) { "VLESS configuration size is invalid." }
     require(routing.toByteArray(Charsets.UTF_8).size <= MAX_CONFIG_BYTES) { "VLESS routing parameters are too large." }
     if (routing.isNotBlank()) require(JSONObject(routing).optString("mode") == "full_tunnel") { "VLESS currently supports full tunnel routing only." }
@@ -33,8 +35,16 @@ internal object VlessRuntimeConfig {
     require(!outbound.has("proxySettings")) { "VLESS outbound chaining is not supported." }
     val stream = outbound.optJSONObject("streamSettings") ?: throw IllegalArgumentException("VLESS security configuration is missing.")
     val network = stream.optString("network", stream.optString("method", "tcp"))
-    require(network in setOf("xhttp", "splithttp", "tcp", "raw")) { "Unsupported VLESS stream transport." }
     val security = stream.optString("security")
+    if (capability == GRPC_REALITY_CAPABILITY) {
+      require(stream.optString("network") == "grpc" && security == "reality")
+      val grpc = stream.optJSONObject("grpcSettings") ?: throw IllegalArgumentException("Missing gRPC settings.")
+      require((grpc.opt("serviceName") as? String)?.isNotBlank() == true)
+      val reality = stream.optJSONObject("realitySettings") ?: throw IllegalArgumentException("Missing REALITY settings.")
+      require(!reality.has("allowInsecure") || reality.opt("allowInsecure") == false)
+    } else {
+      require(capability == null && network in setOf("xhttp", "splithttp", "tcp", "raw")) { "Unsupported VLESS stream transport." }
+    }
     require(security in setOf("tls", "reality")) { "VLESS requires authenticated transport security." }
     val tls = stream.optJSONObject(if (security == "tls") "tlsSettings" else "realitySettings")
       ?: throw IllegalArgumentException("VLESS transport security settings are missing.")

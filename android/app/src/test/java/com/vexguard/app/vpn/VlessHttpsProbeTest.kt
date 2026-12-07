@@ -87,6 +87,20 @@ class VlessHttpsProbeTest {
     assertEquals(443, request.readUnsignedShort())
   }
 
+  @Test fun labNegotiatesTheFixedNumericLoopbackTargetAndRequiresItsOwnTrustRoot() {
+    val response = byteArrayOf(5, 2, 1, 0, 5, 0, 0, 1, 127, 0, 0, 1, 0, 1)
+    val bytes = ByteArrayOutputStream()
+    VlessHttpsProbe.negotiate(DataInputStream(ByteArrayInputStream(response)), DataOutputStream(bytes), "u", "p", VlessHttpsProbe.labTarget)
+    val request = DataInputStream(ByteArrayInputStream(bytes.toByteArray()))
+    assertEquals(listOf(5, 1, 2, 1, 1, 'u'.code, 1, 'p'.code, 5, 1, 0, 1, 127, 0, 0, 1),
+      (0 until 16).map { request.readUnsignedByte() })
+    assertEquals(9444, request.readUnsignedShort())
+    assertEquals("/vex-lab/health", VlessHttpsProbe.labTarget.path)
+    for (invalid in listOf("", "eA==")) {
+      assertTrue(runCatching { VlessLabTrust.factory(invalid) }.isFailure)
+    }
+  }
+
   @Test fun anonymousOrFailedLocalProxyCannotConfirmVpnHealth() {
     for (response in listOf(byteArrayOf(5, 0), byteArrayOf(5, 2, 1, 1), byteArrayOf(5, 2, 1, 0, 5, 5, 0, 1))) {
       try {

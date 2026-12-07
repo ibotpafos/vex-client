@@ -283,7 +283,7 @@ class VlessVpnService : VpnService() {
             scheduleRecovery(nextRecoveryDelay(), forceRestart = true)
             return@launch
           }
-          running && VlessHttpsProbe.verify(socksPort, socksUser, socksPassword) { socket ->
+          running && VlessBuildAdmission.verify(socksPort, socksUser, socksPassword) { socket ->
             synchronized(proofSocketLock) {
               if (socket != null && verification.isCurrent(lease)) {
                 proofSocket = socket

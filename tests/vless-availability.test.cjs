@@ -143,3 +143,23 @@ test('short copy retains connected-state and VLESS routing limitations', () => {
   assert.match(text,/После переподключения/);assert.match(text,/UDP/);assert.match(text,/умный режим/i);
   assert.equal(tree.find(n=>n.props.accessibilityLabel==='Умный режим'&&n.type==='VexPressable').props.accessibilityState.disabled,true);
 });
+
+test('the handset fixture wire catalog selects DE through the ordinary VPN client', {
+  skip: !process.env.VEX_ANDROID_LAB_CATALOG_OUTPUT,
+}, async () => {
+  const wire = JSON.parse(fs.readFileSync(process.env.VEX_ANDROID_LAB_CATALOG_OUTPUT, 'utf8'));
+  const {loadWithBindings} = require('./vpn-module-loader.cjs');
+  const {vpnLocations} = loadWithBindings('src/api/vpn.ts', null, {
+    jsonRequest: async (route, options) => {
+      assert.equal(route, '/v1/locations');
+      assert.equal(options.accessToken, 'fixture-session');
+      return wire;
+    },
+  });
+  const locations = await vpnLocations('fixture-session');
+  const lab = locations.find(location => location.id === 'de');
+  assert.ok(lab);
+  assert.equal(servers.hasAvailableVlessLocation(locations, 'manual', 'de'), true);
+  assert.equal(servers.hasAvailableVlessLocation(locations, 'auto', ''), true);
+  assert.equal(servers.reconcileLocationSelection('auto', '', servers.selectableVpnLocations(locations)).selectedLocationId, 'de');
+});

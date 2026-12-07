@@ -51,6 +51,7 @@ const configuredApiBase = legacyApiOrigins.length === 1
   ? legacyApiBase : process.env.EXPO_PUBLIC_VEX_API_ORIGIN || legacyApiBase;
 // Invalid configuration must never reroute local credentials to production.
 export const apiOrigins = resolveApiOrigins(configuredApiBase);
+export const literalRealityLabOrigin = configuredApiBase === "http://127.0.0.1:8090";
 const localApiBase = apiOrigins.length === 1 ? new URL(configuredApiBase!) : undefined;
 // API overrides never change website callbacks or relative artifact trust.
 export const vexApiBaseUrl = canonicalWebsiteOrigin;

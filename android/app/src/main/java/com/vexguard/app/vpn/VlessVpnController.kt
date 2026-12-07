@@ -99,7 +99,7 @@ internal class VlessVpnController(context: Context) {
 
   suspend fun connect(config: String, antiLeak: Boolean, routing: String, packages: List<String>, selectedOnly: Boolean, attempt: String): JSONObject {
     // Reject unsupported policy/transport before either engine is mutated.
-    VlessRuntimeConfig.admit(config, routing)
+    VlessBuildAdmission.admit(config, routing)
     check(intentJournal.isCurrent(attempt)) { "VLESS operation was superseded." }
     prefs.edit().putString("active_engine", "vless").putBoolean("vless_wanted", true)
       .putBoolean("vless_hold_capture", antiLeak)

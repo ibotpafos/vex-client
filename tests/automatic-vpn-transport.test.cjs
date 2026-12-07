@@ -17,7 +17,7 @@ test('new Android preferences default to auto and preserve both existing explici
   }
 });
 
-function harness({preference='auto', profileError, nativeError, stopFails=false, live=false, supported=true, invalidAddress=false, invalidKey=false, nativeLive=false, initialStatus, settledDisconnect, disconnectWait, observation, now, nativeAdmissionWait, ...settings}={}) {
+function harness({lab=false,preference='auto', profileError, nativeError, stopFails=false, live=false, supported=true, invalidAddress=false, invalidKey=false, nativeLive=false, initialStatus, settledDisconnect, disconnectWait, observation, now, nativeAdmissionWait, ...settings}={}) {
   const account = accountFixture({owner:'owner',deviceId:'device'});
   const events=[], publications=[], cache=[], disconnectOptions=[], locations=[], refs=[], profileRequests=[];
   let cursor=0;
@@ -28,7 +28,7 @@ function harness({preference='auto', profileError, nativeError, stopFails=false,
     config:protocol==='vless'?'{}':`[Interface]\nPrivateKey = ${invalidKey?'invalid':account.keyPair.privateKey}\nAddress = 10.0.0.2/32\nHeaderProtectionKey = fixture\n[Peer]\nEndpoint = fixture.invalid:443\n`});
   const {useVpnConnectionFlow:runFlow} = loadWithBindings('src/vpn/useVpnConnectionFlow.ts',null,{
     useRef:value=>{const i=cursor++;return refs[i]??(refs[i]={current:value});},useEffect:()=>{},useCallback:f=>f, Platform:{OS:'android'},
-    readVpnNetworkObservation:async()=>observation?.()??{networkClass:'unknown',generation:''},
+    realityLabEnabled:()=>lab, readVpnNetworkObservation:async()=>observation?.()??{networkClass:'unknown',generation:''},
     ...account.api, supportsNativeVless:()=>supported,
     ...(nativeAdmissionWait?{withCurrentVpnProfileKey:(token,profile,dispatch,options)=>account.api.withCurrentVpnProfileKey(token,profile,async()=>{
       await nativeAdmissionWait(profile);return dispatch();
@@ -70,6 +70,13 @@ test('auto verifies the first protocol once without probing the alternate',async
   const h=harness();await h.flow.connectCurrentVpn();
   assert.deepEqual(h.events,[['profile','amneziawg'],['native','amneziawg'],['verified','amneziawg']]);
   assert.equal(h.publications.length,1);
+});
+
+test('lab auto uses only VLESS even when the profile reports definitive unavailability',async()=>{
+  const h=harness({lab:true,profileError:()=>failure('protocol_not_supported',501)});
+  await assert.rejects(h.flow.connectCurrentVpn(),error=>error.code==='protocol_not_supported');
+  assert.deepEqual(h.events,[['profile','vless']]);
+  assert.equal(h.publications.length,0);
 });
 
 test('typed protocol unavailability permits one serial alternate and publishes only verified success',async()=>{

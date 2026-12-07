@@ -16,6 +16,58 @@ class VlessVerificationStateTest {
     }
   }
 
+  @Test fun laboratoryDeadlineInvalidatesProofAtBoundaryAndFencesOldWork() {
+    val f = Fixture()
+    val old = f.state.begin(true, 2_000)
+    f.state.setCapture(true)
+    f.state.setCoreReady(true)
+    assertTrue(f.state.confirm(old))
+    f.now = 1_999
+    assertTrue(f.state.snapshot().verified)
+    f.now = 2_000
+    assertFalse(f.state.snapshot().verified)
+    assertFalse(f.state.confirm(old))
+    assertTrue(f.state.deadlineReached())
+    f.state.setCoreReady(false)
+    assertEquals("blocking", f.state.snapshot().leakProtection)
+    assertFalse(runCatching { f.state.begin(true, 2_000) }.isSuccess)
+
+    f.state.begin(true, 4_000)
+    f.state.setCoreReady(true)
+    val restarted = f.state.invalidate("probe_pending")
+    assertFalse(f.state.confirm(old))
+    assertTrue(f.state.confirm(restarted))
+    f.now = 4_000
+    assertFalse(f.state.confirm(restarted))
+    assertFalse(f.state.snapshot().verified)
+
+    val release = f.state.begin(true)
+    f.state.setCoreReady(true)
+    assertTrue(f.state.confirm(release))
+    f.now = 5_000
+    assertFalse(f.state.deadlineReached())
+    assertTrue(f.state.snapshot().verified)
+  }
+
+  @Test fun serverDeadlineAloneCannotInvalidateNativeProofWithoutLeaseMetadata() {
+    val f = Fixture()
+    val probe = f.ready()
+    val serverDeadline = f.now + 1_000
+    assertTrue(f.state.confirm(probe))
+
+    // An expired server lease is invisible to this connection-generation
+    // lease. Without another native probe, the old proof still looks fresh.
+    f.now = serverDeadline + 27_000
+    assertTrue(f.state.snapshot().verified)
+    assertEquals("connected", f.state.snapshot().state)
+    f.state.fail(probe)
+    val afterFailure = f.state.snapshot()
+    assertFalse(afterFailure.verified)
+    assertEquals("data_plane_failed", afterFailure.verificationReason)
+    assertTrue(afterFailure.connectionWanted)
+    assertEquals("armed", afterFailure.leakProtection)
+  }
+
   @Test fun coreStartAndTunAreNotConnectivityProof() {
     val f = Fixture()
     f.ready()

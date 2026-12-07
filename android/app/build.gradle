@@ -253,6 +253,8 @@ android {
             vexUpdatesCodeSigningMetadata: vexUpdatesCodeSigningMetadata(),
         ]
 
+        buildConfigField "boolean", "VEX_GRPC_REALITY_LAB", "false"
+        buildConfigField "String", "VEX_GRPC_REALITY_LAB_CA", buildConfigString("")
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
         buildConfigField "String", "SENTRY_DSN", buildConfigString(vexBuildValue('EXPO_PUBLIC_SENTRY_DSN', ''))
         buildConfigField "String", "SENTRY_ENVIRONMENT", buildConfigString(vexBuildValue('EXPO_PUBLIC_SENTRY_ENVIRONMENT', 'production'))
@@ -299,6 +301,17 @@ android {
     }
     buildTypes {
         debug {
+            if (findProperty('vexGrpcRealityLab') == 'true') {
+                if (vexBuildValue('VEX_DEBUG_APPLICATION_ID_SUFFIX', '') != '.debug') {
+                    throw new GradleException('REALITY lab requires the separate .debug application ID')
+                }
+                buildConfigField "boolean", "VEX_GRPC_REALITY_LAB", "true"
+                def labCA = vexBuildValue('VEX_GRPC_REALITY_LAB_CA', '')
+                if (labCA.length() > 8192 || !(labCA ==~ /[A-Za-z0-9+\/]+={0,2}/)) {
+                    throw new GradleException('REALITY lab CA must be a single Base64 DER certificate')
+                }
+                buildConfigField "String", "VEX_GRPC_REALITY_LAB_CA", buildConfigString(labCA)
+            }
             signingConfig signingConfigs.debug
             resValue "string", "app_name", "VEX Dev"
             applyOptionalApplicationIdSuffix(delegate)

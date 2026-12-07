@@ -103,6 +103,10 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
     (super.getConstants() ?: emptyMap()).toMutableMap().apply {
       this["apiRecoveryHosts"] = ApiRecoveryPolicy.recoveryHosts()
       this["apiMutationNoReplay"] = true
+      this["vlessRealityLabEnabled"] = VlessBuildAdmission.realityLabEnabled
+      if (VlessBuildAdmission.realityLabEnabled) {
+        this["apiLabMutationOrigin"] = ApiRecoveryPolicy.LAB_MUTATION_ORIGIN
+      }
       this["apiRecoveryPreservesHttpErrors"] = true
     }
 
@@ -288,7 +292,7 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
     scope.launch {
       try {
         // Validate before stopping AWG or replacing a working VPN capture.
-        VlessRuntimeConfig.admit(xrayConfig, routingParameters)
+        VlessBuildAdmission.admit(xrayConfig, routingParameters)
         val admitted = VlessApplicationSelection.admit(reactContext, packages, selectedOnly)
         val status = engineOperations.withLock {
           check(operation == engineRevision.get()) { "VPN operation was superseded." }

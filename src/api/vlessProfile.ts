@@ -8,8 +8,12 @@ export type VlessProfileResponse = {
   config: string;
 };
 
+// Reserved for the isolated transport contract. Shipping callers use XHTTP.
+export const VLESS_GRPC_REALITY_CAPABILITY = 'vless-grpc-reality-v1';
+type VlessTransportCapability = 'vless-xhttp-v1' | typeof VLESS_GRPC_REALITY_CAPABILITY;
+
 /** Credentials remain in memory; invalid or cross-device responses fail closed. */
-export function parseVlessProfileResponse(value: unknown, deviceId: string, locationId: string, nowMs = Date.now()): VlessProfileResponse {
+export function parseVlessProfileResponse(value: unknown, deviceId: string, locationId: string, nowMs = Date.now(), capability: VlessTransportCapability = 'vless-xhttp-v1'): VlessProfileResponse {
   if (!value || typeof value !== 'object') throw invalidProfile();
   const row = value as Partial<VlessProfileResponse>;
   if (row.schema_version !== 1 || row.protocol !== 'vless' || row.device_id !== deviceId || row.location_id !== locationId ||
@@ -26,9 +30,17 @@ export function parseVlessProfileResponse(value: unknown, deviceId: string, loca
   const stream = outbound?.streamSettings;
   if (!outbound || typeof outbound !== 'object' || outbound.protocol !== 'vless' ||
       Object.hasOwn(outbound, 'proxySettings') || !stream || typeof stream !== 'object' ||
-      stream.network !== 'xhttp' || stream.security !== 'tls' ||
-      !stream.tlsSettings || typeof stream.tlsSettings !== 'object' || Array.isArray(stream.tlsSettings) ||
-      (stream.tlsSettings.allowInsecure !== undefined && stream.tlsSettings.allowInsecure !== false) || (stream.sockopt && Object.hasOwn(stream.sockopt, 'dialerProxy'))) throw invalidProfile();
+      (stream.sockopt && Object.hasOwn(stream.sockopt, 'dialerProxy'))) throw invalidProfile();
+  const grpc = capability === VLESS_GRPC_REALITY_CAPABILITY;
+  const settings = grpc ? stream.realitySettings : stream.tlsSettings;
+  if (stream.network !== (grpc ? 'grpc' : 'xhttp') || stream.security !== (grpc ? 'reality' : 'tls') ||
+      !settings || typeof settings !== 'object' || Array.isArray(settings) ||
+      (settings.allowInsecure !== undefined && settings.allowInsecure !== false)) throw invalidProfile();
+  const vnext = outbound.settings?.vnext;
+  if (grpc && (!Array.isArray(vnext) || vnext.length !== 1 || vnext[0]?.address !== '127.0.0.1' ||
+      !Number.isInteger(vnext[0]?.port) || vnext[0].port < 1 || vnext[0].port > 65535)) throw invalidProfile();
+  if (grpc && (!stream.grpcSettings || typeof stream.grpcSettings !== 'object' || Array.isArray(stream.grpcSettings) ||
+      typeof stream.grpcSettings.serviceName !== 'string' || !stream.grpcSettings.serviceName.trim())) throw invalidProfile();
   return row as VlessProfileResponse;
 }
 

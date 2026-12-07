@@ -12,7 +12,19 @@ import javax.net.ssl.SSLSocketFactory
 
 /** HTTPS uses only the authenticated loopback SOCKS inbound routed to VLESS. */
 internal object VlessHttpsProbe {
-  fun verify(port: Int, user: String, password: String, socketChanged: (Socket?) -> Unit): Boolean {
+  internal data class Target(
+    val host: String, val port: Int, val path: String, val lab: Boolean = false,
+  )
+
+  private val releaseTarget = Target(VlessRuntimeConfig.HEALTH_HOST, 443, VlessRuntimeConfig.HEALTH_PATH)
+  internal val labTarget = Target("127.0.0.1", 9444, "/vex-lab/health", lab = true)
+
+  fun verify(
+    port: Int, user: String, password: String,
+    target: Target = releaseTarget,
+    factory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
+    socketChanged: (Socket?) -> Unit,
+  ): Boolean {
     val deadline = System.nanoTime() + 8_000_000_000L
     fun remaining(): Int = ((deadline - System.nanoTime()) / 1_000_000L).coerceAtMost(4_000).toInt().also {
       if (it <= 0) throw IOException("VLESS verification deadline exceeded.")
@@ -22,25 +34,24 @@ internal object VlessHttpsProbe {
     try {
       socket.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), remaining())
       socket.soTimeout = remaining()
-      negotiate(DataInputStream(socket.getInputStream()), DataOutputStream(socket.getOutputStream()), user, password)
+      negotiate(DataInputStream(socket.getInputStream()), DataOutputStream(socket.getOutputStream()), user, password, target)
       socket.soTimeout = remaining()
-      val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-        .createSocket(socket, VlessRuntimeConfig.HEALTH_HOST, 443, true) as SSLSocket
+      val tls = factory.createSocket(socket, target.host, target.port, true) as SSLSocket
       tls.use {
         socketChanged(tls)
         tls.soTimeout = remaining()
         tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
         tls.startHandshake()
         tls.soTimeout = remaining()
-        tls.getOutputStream().write(("HEAD ${VlessRuntimeConfig.HEALTH_PATH} HTTP/1.1\r\n" +
-          "Host: ${VlessRuntimeConfig.HEALTH_HOST}\r\nConnection: close\r\nCache-Control: no-cache\r\n\r\n").toByteArray(Charsets.US_ASCII))
+        tls.getOutputStream().write(("HEAD ${target.path} HTTP/1.1\r\n" +
+          "Host: ${target.host}\r\nConnection: close\r\nCache-Control: no-cache\r\n\r\n").toByteArray(Charsets.US_ASCII))
         tls.getOutputStream().flush()
-        readFinalResponse(tls.getInputStream()) {
+        val status = readFinalResponse(tls.getInputStream()) {
           tls.soTimeout = remaining()
         }
         // A complete authenticated HTTPS response proves the transport even
         // when the origin rejects, rate-limits or cannot serve this request.
-        return true
+        return !target.lab || status == 204
       }
     } finally {
       runCatching { socket.close() }
@@ -96,7 +107,7 @@ internal object VlessHttpsProbe {
 
   // RFC 1928/1929 local proxy framing only. All VLESS/XHTTP/TLS transport
   // implementation remains in the pinned, unmodified upstream core.
-  internal fun negotiate(input: DataInputStream, output: DataOutputStream, user: String, password: String) {
+  internal fun negotiate(input: DataInputStream, output: DataOutputStream, user: String, password: String, target: Target = releaseTarget) {
     val username = user.toByteArray(Charsets.UTF_8)
     val secret = password.toByteArray(Charsets.UTF_8)
     require(username.size in 1..255 && secret.size in 1..255)
@@ -110,11 +121,16 @@ internal object VlessHttpsProbe {
     output.write(secret)
     output.flush()
     if (input.readUnsignedByte() != 1 || input.readUnsignedByte() != 0) throw IOException("VLESS local proxy authentication failed.")
-    val host = VlessRuntimeConfig.HEALTH_HOST.toByteArray(Charsets.US_ASCII)
-    output.write(byteArrayOf(5, 1, 0, 3))
-    output.writeByte(host.size)
-    output.write(host)
-    output.writeShort(443)
+    if (target.lab) {
+      require(target == labTarget)
+      output.write(byteArrayOf(5, 1, 0, 1, 127, 0, 0, 1))
+    } else {
+      val host = target.host.toByteArray(Charsets.US_ASCII)
+      output.write(byteArrayOf(5, 1, 0, 3))
+      output.writeByte(host.size)
+      output.write(host)
+    }
+    output.writeShort(target.port)
     output.flush()
     if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 0 || input.readUnsignedByte() != 0) {
       throw IOException("VLESS local proxy could not open the verification connection.")

@@ -28,6 +28,16 @@ internal object ApiRecoveryPolicy {
       uri.path.split('/').none { it == "." || it == ".." }
   }.getOrDefault(false)
 
+  const val LAB_MUTATION_ORIGIN = "http://127.0.0.1:8090"
+  private val labMutationPaths = setOf(
+    "/v1/auth/email-otp/request", "/v1/auth/email-otp/confirm",
+    "/v1/devices/identity-challenge", "/v1/devices/register", "/v1/vpn/vless-profile",
+    "/v1/auth/refresh", "/v1/auth/logout",
+  )
+
+  fun acceptsLabMutation(raw: String, method: String, labAdmitted: Boolean): Boolean =
+    labAdmitted && method == "POST" && labMutationPaths.any { raw == LAB_MUTATION_ORIGIN + it }
+
   fun acceptsHeader(name: String, value: String): Boolean =
     name.matches(Regex("[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}")) &&
       name.lowercase(Locale.ROOT) !in setOf("host", "connection", "content-length", "proxy-authorization", "proxy-connection", "transfer-encoding", "upgrade") &&

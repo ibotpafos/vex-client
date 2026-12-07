@@ -7,6 +7,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ApiRecoveryPolicyTest {
+  @Test fun labMutationsRequireNativeAdmissionAndExactLoopbackRoute() {
+    val origin = ApiRecoveryPolicy.LAB_MUTATION_ORIGIN
+    val otp = "$origin/v1/auth/email-otp/request"
+    assertTrue(ApiRecoveryPolicy.acceptsLabMutation(otp, "POST", true))
+    assertFalse(ApiRecoveryPolicy.acceptsLabMutation(otp, "POST", false))
+    assertFalse(ApiRecoveryPolicy.acceptsLabMutation(otp, "GET", true))
+    assertFalse(ApiRecoveryPolicy.acceptsUrl(otp))
+    for (url in listOf(otp + "?next=1", otp + "#x", otp.replace("8090", "8091"),
+      otp.replace("127.0.0.1", "localhost"), otp.replace("http:", "https:"),
+      "$origin/v1/billing/checkout-session", "$origin/v1/devices/%72egister")) {
+      assertFalse(url, ApiRecoveryPolicy.acceptsLabMutation(url, "POST", true))
+    }
+  }
+
   @Test fun ordinaryMutationMethodsAndByteLimitsAreBounded() {
     for (method in listOf("POST", "PUT", "PATCH", "DELETE", "OPTIONS"))
       assertTrue(method, ApiRecoveryPolicy.acceptsMutationMethod(method))

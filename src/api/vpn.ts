@@ -54,7 +54,9 @@ import { SessionOperationSupersededError, requireCurrentSession, requireProfileR
 import { nativeRoutingParameters, routingAuthorization } from '../vpn/nativeRoutingPolicy';
 import { isPositiveSafeInteger, isNonnegativeSafeInteger } from '../vpn/profileNumbers';
 
-import { parseVlessProfileResponse } from './vlessProfile';
+import { realityLabEnabled } from '../vpn/realityLab';
+import { apiOrigins } from './config';
+import { parseVlessProfileResponse, VLESS_GRPC_REALITY_CAPABILITY } from './vlessProfile';
 
 const mobileProtocol = 'amneziawg';
 
@@ -72,6 +74,11 @@ class LegacyProfileFallbackError extends Error {
 export async function preparedVlessTunnel(accessToken: string, options: PreparedTunnelOptions = {}) {
   requireCurrentSession(options.isCurrentSessionOperation);
   if (Platform.OS !== 'android') throw new Error('VLESS доступен только в Android-приложении.');
+  const lab = realityLabEnabled();
+  if (lab && (apiOrigins.length !== 1 || !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(apiOrigins[0]).hostname))) {
+    throw new Error('Для тестового REALITY требуется локальный API.');
+  }
+  const capability = lab ? VLESS_GRPC_REALITY_CAPABILITY : 'vless-xhttp-v1';
   const client = currentVpnClient();
   const locationId = normalizeLocationId(options.locationId);
   const accountOptions = await vpnAccountOptions(accessToken, client, locationId, options.userId, options.isCurrentSessionOperation);
@@ -98,7 +105,7 @@ export async function preparedVlessTunnel(accessToken: string, options: Prepared
   requireCurrentSession(options.isCurrentSessionOperation);
   const response = await jsonRequest<unknown>('/v1/vpn/vless-profile', {
     method: 'POST', accessToken, headers: { ...versionHeaders, 'X-Vex-Platform': 'android' },
-    body: { device_id: device.id, location_id: locationId, transport_capability: 'vless-xhttp-v1' },
+    body: { device_id: device.id, location_id: locationId, transport_capability: capability },
     retryCount: 0, suppressErrorLog: true,
   }).catch((error: unknown) => {
     requireCurrentSession(options.isCurrentSessionOperation);
@@ -110,7 +117,7 @@ export async function preparedVlessTunnel(accessToken: string, options: Prepared
     throw error;
   });
   requireCurrentSession(options.isCurrentSessionOperation);
-  const profile = parseVlessProfileResponse(response, device.id, locationId);
+  const profile = parseVlessProfileResponse(response, device.id, locationId, undefined, capability);
   return { device, config: profile.config, expiresAt: profile.expires_at, routeId: profile.route_id };
 }
 

@@ -66,6 +66,7 @@ type VexVpnNativeModule = {
   needsPermission(): Promise<boolean>;
   requestPermission(): Promise<boolean>;
   connect(wgQuickConfig: string, antiLeakEnabled: boolean): Promise<VpnStatus>;
+  vlessRealityLabEnabled?: boolean;
   connectVless?(config: string, antiLeakEnabled: boolean, routingParameters: string, selectedApplications: string[], routeOnlySelectedApplications: boolean): Promise<VpnStatus>;
   connectWithRoutingPolicy?(wgQuickConfig: string, antiLeakEnabled: boolean, routingParameters: string, selectedApplications: string[], routeOnlySelectedApplications: boolean): Promise<VpnStatus>;
   connectWithApplications?(
@@ -146,6 +147,7 @@ export async function requestVpnPermission(): Promise<boolean> {
 }
 
 export type ConnectVpnOptions = {
+  labLeaseExpiresAt?: string;
   transport?: VpnTransport;
   antiLeakEnabled?: boolean;
   applicationRoutingMode?: 'all' | 'selected';
@@ -161,10 +163,15 @@ export type DisconnectVpnOptions = {
 export async function connectVpn(wgQuickConfig: string, options: ConnectVpnOptions = {}): Promise<VpnStatus> {
   const module = requireNativeModule();
   if (options.transport === 'vless' && !supportsNativeVless()) throw new Error('Для VLESS обновите Android-приложение.');
+  const lab = options.transport === 'vless' && Platform.OS === 'android' && module.vlessRealityLabEnabled === true;
+  const deadline = lab ? Date.parse(options.labLeaseExpiresAt ?? '') : undefined;
+  if (lab && (!Number.isSafeInteger(deadline) || deadline! <= Date.now())) {
+    throw new Error('Срок лабораторного профиля VLESS истёк или не задан.');
+  }
   const controlEpoch = invalidateVpnStatusCache();
   const nativeStatus = options.transport === 'vless'
     ? await module.connectVless!(wgQuickConfig, options.antiLeakEnabled !== false,
-      JSON.stringify({ mode: 'full_tunnel' }), options.selectedApplications ?? [], options.applicationRoutingMode === 'selected')
+      JSON.stringify({ mode: 'full_tunnel', labExpiresAtEpochMillis: deadline }), options.selectedApplications ?? [], options.applicationRoutingMode === 'selected')
     : module.connectWithRoutingPolicy
     ? await module.connectWithRoutingPolicy(wgQuickConfig, options.antiLeakEnabled !== false,
       options.routingParameters ?? nativeRoutingParameters(wgQuickConfig, options.routingMode ?? 'all_except_ru'),

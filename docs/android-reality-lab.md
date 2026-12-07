@@ -38,3 +38,22 @@ The exception covers the lab's OTP, enrollment, profile and session POSTs.
 Aliases, alternate ports, prefixes, unrelated paths and redirects fail closed.
 The same native transport preserves the authorization and device-signature
 payload and disables redirects and retries.
+
+### Lease expiry evidence
+
+The API deadline is retained in the JS VLESS profile for admission/cache
+checks. The native call receives the configuration and routing but no deadline.
+A successful native probe therefore remains fresh for up to 30 seconds in a
+new snapshot, unless another probe or a core/network event invalidates it first.
+A previously rendered UI snapshot also depends on JS receiving a fresh state.
+The handset observation does not establish whether a failed probe had already
+reached native status or JS.
+
+To distinguish them on the emulator, compare server expiry, the last native
+verification timestamp and a fresh native status read at expiry and after the
+first failed probe. Record state, verification reason and capture/anti-leak
+state only, never the profile or credentials. For a hard lab expiry, thread the
+deadline to the native connection generation and fence probe confirmation and
+recovery on it while retaining capture. Ordinary XHTTP has a renewable
+controller lease, so the profile timestamp is not a hard disconnection deadline
+for the release path.

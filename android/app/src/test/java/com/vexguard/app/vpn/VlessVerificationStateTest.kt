@@ -16,6 +16,25 @@ class VlessVerificationStateTest {
     }
   }
 
+  @Test fun serverDeadlineAloneCannotInvalidateNativeProofWithoutLeaseMetadata() {
+    val f = Fixture()
+    val probe = f.ready()
+    val serverDeadline = f.now + 1_000
+    assertTrue(f.state.confirm(probe))
+
+    // An expired server lease is invisible to this connection-generation
+    // lease. Without another native probe, the old proof still looks fresh.
+    f.now = serverDeadline + 27_000
+    assertTrue(f.state.snapshot().verified)
+    assertEquals("connected", f.state.snapshot().state)
+    f.state.fail(probe)
+    val afterFailure = f.state.snapshot()
+    assertFalse(afterFailure.verified)
+    assertEquals("data_plane_failed", afterFailure.verificationReason)
+    assertTrue(afterFailure.connectionWanted)
+    assertEquals("armed", afterFailure.leakProtection)
+  }
+
   @Test fun coreStartAndTunAreNotConnectivityProof() {
     val f = Fixture()
     f.ready()

@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import re
 import subprocess
 import sys
 import unittest
@@ -95,7 +96,33 @@ class GuardTests(unittest.TestCase):
         self.assertLess(source.index('readFully(body)'), source.index('check(body.size == length)'))
         self.assertLess(source.index('readFully(body)'), source.index('requests.add(Received(method, headers, body))'))
         policy = (ROOT / 'android/app/src/test/java/com/vexguard/app/vpn/ApiRecoveryPolicyTest.kt').read_text()
-        self.assertEqual(source.count('@Test') + policy.count('@Test'), 18)
+        source_tests = re.findall(r'@Test\s+fun\s+(\w+)\(', source)
+        self.assertEqual(source.count('@Test'), len(source_tests))
+        self.assertCountEqual(source_tests, [
+            'mutationsAreSentOnceFor408And503IncludingEmptyBodies',
+            'oneShotBodyAloneStops503FollowUpWhereRetryFlagDoesNot',
+            'getHttpErrorRemainsTerminalAndRetainsHeadersWhenBodyIsTruncated',
+            'completeHttpErrorBodyIsPreserved',
+            'receivedHttpHeadersSurviveBodyTimeoutAndCancellation',
+            'headersArePublishedBeforeOversizedErrorBodyIsDiscarded',
+            'successBodyReadFailureRemainsTransportFailure',
+            'cancellationAndDeadlineOverrideKnownHttpError',
+            'responseLimitAndSingleWriteGuardAreEnforced',
+            'compressedErrorBodyIsDecodedBeforeReturningToJs',
+            'inheritedReplayHooksAreRemovedAndTlsIsPreserved',
+        ])
+        policy_tests = re.findall(r'@Test\s+fun\s+(\w+)\(', policy)
+        self.assertEqual(policy.count('@Test'), len(policy_tests))
+        self.assertCountEqual(policy_tests, [
+            'labMutationsRequireNativeAdmissionAndExactLoopbackRoute',
+            'ordinaryMutationMethodsAndByteLimitsAreBounded',
+            'advertisedRecoveryHostsMatchExactNativeAdmission',
+            'onlyFirstPartyHttpsApiPathsCanBypassACapturedTunnel',
+            'secondaryApiOriginKeepsExactHttpsHostAndPortScope',
+            'headersCannotOverrideTheTlsOriginOrInjectAnotherRequest',
+            'localeCannotChangeOriginAndHeaderValidation',
+            'cancellationIdsAreBoundedOpaqueCounters',
+        ])
 
     def test_runner_guards_before_application_and_tests(self):
         source = (ROOT / 'android/app/src/androidTest/java/com/vexguard/app/vpn/NativeHttpInstrumentation.kt').read_text()

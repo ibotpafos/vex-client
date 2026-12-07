@@ -1,11 +1,11 @@
 import { fetch as expoFetch } from 'expo/fetch';
-import { apiOrigins, apiUrlFromOrigin, vexApiBaseUrl, realtimeApiBaseUrl, absolutizeUrl } from './config';
+import { apiOrigins, apiUrlFromOrigin, vexApiBaseUrl, realtimeApiBaseUrl, absolutizeUrl, literalRealityLabOrigin } from './config';
 import { NativeModules, Platform } from 'react-native';
 import { getAppInfo, getOrCreateDeviceId } from '@/native/appInfo';
 import { androidExperimentalRoutingEnabled, androidProfilePlatform } from '@/vpn/androidRoutingSafety';
 import { ApiRequestError, isMaintenanceStatus, normalizeApiRequestError, requestCancelledError, requireRequestActive, readApiErrorPayload } from './error';
 export { isMaintenanceStatus, isTechnicalWorksError, normalizeApiRequestError, technicalWorksMessage } from './error';
-export { vexApiBaseUrl, realtimeApiBaseUrl, absolutizeUrl };
+export { vexApiBaseUrl, realtimeApiBaseUrl, absolutizeUrl, literalRealityLabOrigin };
 
 export type RequestOptions = {
   signal?: AbortSignal;
@@ -35,6 +35,8 @@ type RecoveryModule = {
   cancelApiRecovery(id: string): void;
 };
 type MutationModule = {
+  vlessRealityLabEnabled?: boolean;
+  apiLabMutationOrigin?: string;
   apiMutationNoReplay?: boolean;
   requestApiMutation?: RecoveryModule['requestApiRecovery'];
   cancelApiMutation?: RecoveryModule['cancelApiRecovery'];
@@ -212,8 +214,13 @@ async function requestWithinDeadline(path: string, options: RequestOptions, sign
   apiUrlFromOrigin(apiOrigins[0], path);
   // Check before probes, metadata or credential-bearing I/O. Expo OkHttp can replay bodies.
   if (Platform.OS === 'android' && isUnsafeMethod(method)) {
-    requireMutationModule();
-    if (apiOrigins.length === 1) {
+    const mutation = requireMutationModule();
+    const labOrigin = 'http://127.0.0.1:8090';
+    if (apiOrigins.length === 1 && !(literalRealityLabOrigin && mutation.vlessRealityLabEnabled === true &&
+      mutation.apiLabMutationOrigin === labOrigin && apiOrigins[0] === labOrigin &&
+      method === 'POST' && apiUrlFromOrigin(labOrigin, path) === labOrigin + path &&
+      ['/v1/auth/email-otp/request', '/v1/auth/email-otp/confirm', '/v1/devices/identity-challenge',
+        '/v1/devices/register', '/v1/vpn/vless-profile', '/v1/auth/refresh', '/v1/auth/logout'].includes(path))) {
       throw new ApiRequestError('Запросы через локальный API-прокси на Android недоступны.', { code: 'native_mutation_origin_unsupported' });
     }
   }

@@ -31,3 +31,10 @@ Focused client checks:
 ```sh
 node --test tests/android-vless-runtime.test.cjs tests/automatic-vpn-transport.test.cjs
 ```
+
+The Android native mutation transport accepts the literal API origin
+`http://127.0.0.1:8090` only when the native debug lab build advertises it.
+The exception covers the lab's OTP, enrollment, profile and session POSTs.
+Aliases, alternate ports, prefixes, unrelated paths and redirects fail closed.
+The same native transport preserves the authorization and device-signature
+payload and disables redirects and retries.

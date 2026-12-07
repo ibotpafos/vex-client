@@ -104,6 +104,9 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
       this["apiRecoveryHosts"] = ApiRecoveryPolicy.recoveryHosts()
       this["apiMutationNoReplay"] = true
       this["vlessRealityLabEnabled"] = VlessBuildAdmission.realityLabEnabled
+      if (VlessBuildAdmission.realityLabEnabled) {
+        this["apiLabMutationOrigin"] = ApiRecoveryPolicy.LAB_MUTATION_ORIGIN
+      }
       this["apiRecoveryPreservesHttpErrors"] = true
     }
 

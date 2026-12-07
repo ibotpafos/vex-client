@@ -50,7 +50,9 @@ internal class ApiRecoveryTransport(
     val httpError = AtomicReference<ApiHttpReply?>()
     var pool: ConnectionPool? = null
     try {
-      require(ApiRecoveryPolicy.acceptsRequestId(id) && ApiRecoveryPolicy.acceptsUrl(url))
+      require(ApiRecoveryPolicy.acceptsRequestId(id))
+      require(ApiRecoveryPolicy.acceptsUrl(url) || (mutationsOnly &&
+        ApiRecoveryPolicy.acceptsLabMutation(url, method, VlessBuildAdmission.realityLabEnabled)))
       require(deadlineEpochMillis.isFinite())
       require(deadlineEpochMillis - System.currentTimeMillis() in 1.0..120_000.0)
       val verb = method.uppercase(Locale.US)

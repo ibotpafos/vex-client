@@ -353,3 +353,27 @@ test('proxy prefixes do not widen API paths or Android native mutation trust', a
   });
   await assert.rejects(android.rawRequest('/v1/auth/login', { method: 'POST', body: { password: 'fixture' } }), error => error.code === 'native_mutation_origin_unsupported');
 });
+
+test('opted-in Android lab sends one exact-origin native POST with metadata and blocks redirects', async () => {
+  const origin='http://127.0.0.1:8090', calls=[];
+  const native={apiMutationNoReplay:true,vlessRealityLabEnabled:true,apiLabMutationOrigin:origin,
+    requestApiMutation:async(...args)=>{calls.push(args);return {status:307,body:'',headers:{Location:'https://api.vexguard.app/v1/devices/register'}};},
+    cancelApiMutation(){}};
+  const make=(base, bridge)=>client(()=>assert.fail('fallback'),{platform:'android',env:{EXPO_PUBLIC_VEX_API_BASE_URL:base},
+    expoFetch:()=>assert.fail('fetch/replay'),native:bridge});
+  const path='/v1/devices/register', options={method:'POST',accessToken:'fixture',
+    headers:{'X-Vex-Platform':'android','Idempotency-Key':'fixture-id'},body:{identity_signature:'fixture-signature'}};
+  await assert.rejects(make(origin,native).rawRequest(path,options), e=>e.code==='api_redirect_blocked');
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0].slice(1,3),[origin+path,'POST']);
+  assert.equal(calls[0][3].Authorization,'Bearer fixture');
+  assert.equal(calls[0][3]['X-Vex-Platform'],'android');
+  assert.equal(calls[0][3]['Idempotency-Key'],'fixture-id');
+  assert.equal(JSON.parse(calls[0][4]).identity_signature,'fixture-signature');
+  for(const [base,bridge,route] of [[origin,{...native,vlessRealityLabEnabled:false},path],
+    [origin,{...native,apiLabMutationOrigin:undefined},path],['http://localhost:8090',native,path],
+    ['http://127.0.0.1:8091',native,path],['http://127.1:8090',native,path],[origin+'/prefix',native,path],[origin,native,path+'?other=1']]){
+    await assert.rejects(make(base,bridge).rawRequest(route,options),e=>e.code==='native_mutation_origin_unsupported');
+  }
+  assert.equal(calls.length,1);
+});

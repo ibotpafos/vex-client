@@ -4,6 +4,11 @@ name: Windows signed-out protocol probe
 on:
   workflow_dispatch:
     inputs:
+      confirm_production_qa:
+        description: "Legacy flag. Signed-out probes require false."
+        required: false
+        type: boolean
+        default: false
       protocol_probe:
         description: "Probe signed-out URI delivery with inert parameters and no tester identity"
         required: false
@@ -49,7 +54,7 @@ concurrency:
 jobs:
   protocol_probe:
     name: Signed-out Windows URI activation
-    if: github.repository == 'ibotpafos/vex-client' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.protocol_probe
+    if: github.repository == 'ibotpafos/vex-client' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.protocol_probe && !inputs.confirm_production_qa
     runs-on: windows-2025
     timeout-minutes: 25
     env:

@@ -558,18 +558,12 @@ does not ship in the application. It reads at most 9 MiB / 256 fixed stages,
 with a 15-second caller deadline and no global event-manifest registration.
 Stage diagnostics do not establish successful sign-in or VPN acceptance.
 
-The manual `Windows production tester acceptance` workflow checks a successful
-signed main run and its six required jobs before downloading that run's exact
-artifact. On a fresh disposable Windows x64 host it installs the signed beta,
-uses the normal native PKCE callback with an approved ordinary tester, selects
-full traffic, verifies public VPN egress and restoration, saves idempotent
-feedback, and removes its own installation and public CA trust. Its sole static
-tester secret contains a namespace and two-hour ordinary session, without administrator or signing credentials, and is
-removed by the operator after the terminal run and fixture cleanup. The workflow
-only retains sanitized receipts and cannot publish. Physical ARM64, reboot,
-roaming, DNS leakage and IPv6 acceptance remain separate explicit observations.
-Use these receipts together with the signed installer lifecycle; routine
-encrypted-fixture CI alone does not prove a public VEX VPN connection.
+The production tester workflow is retired with Beta Testing Lab. The manual
+**Windows signed-out protocol probe** verifies URI delivery on the exact signed
+candidate from a successful main run. It requires the artifact ID, ZIP digest,
+and public certificate fingerprints. The probe uses inert parameters on a
+disposable Windows x64 host and retains sanitized observations. Live VPN and
+account acceptance require their own release checks.
 
 Before selecting a signed release version and manifest revision, run the manual
 `Native Windows release input preflight` workflow on `main`. It receives only

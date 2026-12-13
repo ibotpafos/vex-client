@@ -1,15 +1,9 @@
-name: Windows production tester acceptance
+name: Windows signed-out protocol probe
 
-# An explicit, ordinary synthetic tester exercises the exact signed candidate.
-# This workflow cannot publish a release and receives no signing/admin secrets.
+# The signed-out probe exercises the exact signed candidate with inert inputs.
 on:
   workflow_dispatch:
     inputs:
-      confirm_production_qa:
-        description: "Exercise the approved synthetic tester on a disposable Windows host"
-        required: true
-        type: boolean
-        default: false
       protocol_probe:
         description: "Probe signed-out URI delivery with inert parameters and no tester identity"
         required: false
@@ -26,10 +20,6 @@ on:
       release_version:
         description: "Exact four-part beta version"
         required: true
-        type: string
-      qa_payload_sha256:
-        description: "Hash of the limited, short-lived tester payload"
-        required: false
         type: string
       expected_artifact_id:
         description: "Required for protocol probes: confirmed immutable artifact ID"
@@ -57,9 +47,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  production_tester:
-    name: Signed Windows beta with an approved free tester
-    if: github.repository == 'ibotpafos/vex-client' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && ((inputs.confirm_production_qa && !inputs.protocol_probe) || (inputs.protocol_probe && !inputs.confirm_production_qa))
+  protocol_probe:
+    name: Signed-out Windows URI activation
+    if: github.repository == 'ibotpafos/vex-client' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.protocol_probe
     runs-on: windows-2025
     timeout-minutes: 25
     env:
@@ -80,8 +70,6 @@ jobs:
           RELEASE_RUN_ID: ${{ inputs.release_run_id }}
           RELEASE_SOURCE_COMMIT: ${{ inputs.release_source_commit }}
           RELEASE_VERSION: ${{ inputs.release_version }}
-          QA_PAYLOAD_SHA256: ${{ inputs.qa_payload_sha256 }}
-          PROTOCOL_PROBE: ${{ inputs.protocol_probe }}
           EXPECTED_ARTIFACT_ID: ${{ inputs.expected_artifact_id }}
           EXPECTED_ARTIFACT_DIGEST: ${{ inputs.expected_artifact_digest }}
           EXPECTED_ROOT_SHA256: ${{ inputs.expected_root_sha256 }}
@@ -90,9 +78,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           Set-StrictMode -Version Latest
           if ($env:RELEASE_RUN_ID -cnotmatch '^[1-9][0-9]{0,15}$' -or $env:RELEASE_SOURCE_COMMIT -cnotmatch '^[a-f0-9]{40}$') { throw 'Candidate identifiers are invalid.' }
-          if ($env:PROTOCOL_PROBE -ceq 'true') {
-            if (-not [string]::IsNullOrEmpty($env:QA_PAYLOAD_SHA256)) { throw 'The signed-out probe must not receive a tester payload.' }
-          } elseif ($env:QA_PAYLOAD_SHA256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Production QA requires its exact limited payload hash.' }
           . ./native-windows/packaging/ReleaseValidation.ps1
           if ((ConvertTo-WindowsPackageVersion $env:RELEASE_VERSION) -cne $env:RELEASE_VERSION) { throw 'Candidate version is not canonical.' }
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2026-03-10' }
@@ -107,20 +92,14 @@ jobs:
           }
           $artifacts = Invoke-RestMethod -Uri ($base + '/artifacts?per_page=100') -Headers $headers
           if ($artifacts.total_count -ne @($artifacts.artifacts).Count) { throw 'Candidate artifact evidence is incomplete.' }
-          if ($env:PROTOCOL_PROBE -ceq 'true') {
-            . ./native-windows/packaging/ProtocolProbeCandidate.ps1
-            $binding = @{ expected_artifact_id = $env:EXPECTED_ARTIFACT_ID; expected_artifact_digest = $env:EXPECTED_ARTIFACT_DIGEST
-              expected_root_sha256 = $env:EXPECTED_ROOT_SHA256; expected_leaf_sha256 = $env:EXPECTED_LEAF_SHA256 }
-            $artifact = Assert-ProtocolProbeCandidate -Artifacts $artifacts -Binding $binding -ReleaseRunId $env:RELEASE_RUN_ID -ReleaseSourceCommit $env:RELEASE_SOURCE_COMMIT -ConfiguredRootSha256 $env:VEX_WINDOWS_TEST_ROOT_SHA256 -ConfiguredLeafSha256 $env:VEX_WINDOWS_TEST_CERT_SHA256
-            # Subsequent trust/installer steps consume these confirmed inputs,
-            # rather than re-reading mutable repository variables.
-            "VEX_WINDOWS_TEST_ROOT_SHA256=$($binding.expected_root_sha256)" >> $env:GITHUB_ENV
-            "VEX_WINDOWS_TEST_CERT_SHA256=$($binding.expected_leaf_sha256)" >> $env:GITHUB_ENV
-          } else {
-            $matching = @($artifacts.artifacts | Where-Object name -CEQ 'vex-native-windows-packaged-release')
-            if ($matching.Count -ne 1 -or $matching[0].expired -ne $false -or $matching[0].size_in_bytes -le 0 -or $matching[0].size_in_bytes -gt 2GB) { throw 'The exact bounded signed candidate artifact is unavailable.' }
-            $artifact = $matching[0]
-          }
+          . ./native-windows/packaging/ProtocolProbeCandidate.ps1
+          $binding = @{ expected_artifact_id = $env:EXPECTED_ARTIFACT_ID; expected_artifact_digest = $env:EXPECTED_ARTIFACT_DIGEST
+            expected_root_sha256 = $env:EXPECTED_ROOT_SHA256; expected_leaf_sha256 = $env:EXPECTED_LEAF_SHA256 }
+          $artifact = Assert-ProtocolProbeCandidate -Artifacts $artifacts -Binding $binding -ReleaseRunId $env:RELEASE_RUN_ID -ReleaseSourceCommit $env:RELEASE_SOURCE_COMMIT -ConfiguredRootSha256 $env:VEX_WINDOWS_TEST_ROOT_SHA256 -ConfiguredLeafSha256 $env:VEX_WINDOWS_TEST_CERT_SHA256
+          # Subsequent trust/installer steps consume these confirmed inputs,
+          # rather than re-reading mutable repository variables.
+          "VEX_WINDOWS_TEST_ROOT_SHA256=$($binding.expected_root_sha256)" >> $env:GITHUB_ENV
+          "VEX_WINDOWS_TEST_CERT_SHA256=$($binding.expected_leaf_sha256)" >> $env:GITHUB_ENV
           "artifact_id=$($artifact.id)" >> $env:GITHUB_OUTPUT
       - name: Download only the admitted signed artifact
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
@@ -130,43 +109,19 @@ jobs:
           github-token: ${{ github.token }}
           merge-multiple: true
           digest-mismatch: error
-          skip-decompress: ${{ inputs.protocol_probe }}
-          path: ${{ runner.temp }}/${{ inputs.protocol_probe && 'vex-probe-archive' || 'vex-signed-candidate' }}
+          skip-decompress: true
+          path: ${{ runner.temp }}/vex-probe-archive
       - name: Verify confirmed protocol probe ZIP bytes before extraction
-        if: inputs.protocol_probe
         shell: pwsh
         env:
           EXPECTED_ARTIFACT_DIGEST: ${{ inputs.expected_artifact_digest }}
         run: |
           . ./native-windows/packaging/ProtocolProbeCandidate.ps1
           Expand-ExpectedProtocolProbeArtifact -ArchiveDirectory (Join-Path $env:RUNNER_TEMP 'vex-probe-archive') -DestinationDirectory (Join-Path $env:RUNNER_TEMP 'vex-signed-candidate') -ExpectedDigest $env:EXPECTED_ARTIFACT_DIGEST
-      - uses: actions/setup-dotnet@v4
-        if: ${{ !inputs.protocol_probe }}
-        with:
-          dotnet-version: 10.0.x
-      - name: Prepare the locked auth-stage reader before tester credentials
-        if: ${{ !inputs.protocol_probe }}
-        shell: pwsh
-        run: dotnet build native-windows/scripts/Vex.Windows.AuthTrace/Vex.Windows.AuthTrace.csproj -c Release -p:RestoreLockedMode=true --nologo --verbosity quiet
       - name: Prepare the pinned public beta authority on this disposable host
         shell: pwsh
         run: ./native-windows/scripts/prepare-tester-signing-trust.ps1 -DisposableRunner
-      - name: Exercise ordinary sign-in, free access, VPN, Russian DIRECT and feedback
-        if: ${{ !inputs.protocol_probe }}
-        timeout-minutes: 15
-        shell: pwsh
-        env:
-          VEX_WINDOWS_TESTER_QA: ${{ secrets.VEX_WINDOWS_TESTER_QA }}
-          RELEASE_RUN_ID: ${{ inputs.release_run_id }}
-          RELEASE_SOURCE_COMMIT: ${{ inputs.release_source_commit }}
-          RELEASE_VERSION: ${{ inputs.release_version }}
-          QA_PAYLOAD_SHA256: ${{ inputs.qa_payload_sha256 }}
-        run: |
-          $bundle = Join-Path $env:RUNNER_TEMP ('vex-signed-candidate/out/beta/x64/' + $env:RELEASE_VERSION)
-          $result = Join-Path $env:RUNNER_TEMP 'vex-production-tester-evidence'
-          ./native-windows/scripts/invoke-production-tester-acceptance.ps1 -DisposableRunner -BundleDirectory $bundle -ReleaseSourceCommit $env:RELEASE_SOURCE_COMMIT -ReleaseRunId $env:RELEASE_RUN_ID -ExpectedQaPayloadSha256 $env:QA_PAYLOAD_SHA256 -ResultDirectory $result
       - name: Probe signed-out protocol delivery without tester credentials
-        if: inputs.protocol_probe
         timeout-minutes: 8
         shell: pwsh
         env:
@@ -182,22 +137,8 @@ jobs:
         if: always()
         shell: pwsh
         run: ./native-windows/scripts/prepare-tester-signing-trust.ps1 -DisposableRunner -Action Cleanup
-      - name: Retain sanitized production tester observations
-        if: ${{ always() && !inputs.protocol_probe }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: vex-native-windows-production-tester-evidence-x64
-          path: |
-            ${{ runner.temp }}/vex-production-tester-evidence/result.json
-            ${{ runner.temp }}/vex-production-tester-evidence/baseline.json
-            ${{ runner.temp }}/vex-production-tester-evidence/connected.json
-            ${{ runner.temp }}/vex-production-tester-evidence/full-connected.json
-            ${{ runner.temp }}/vex-production-tester-evidence/russian-direct.json
-            ${{ runner.temp }}/vex-production-tester-evidence/restored.json
-          if-no-files-found: ignore
-          retention-days: 7
       - name: Retain sanitized signed-out protocol observations
-        if: ${{ always() && inputs.protocol_probe }}
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: vex-native-windows-protocol-activation-evidence-x64

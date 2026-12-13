@@ -31,7 +31,7 @@ import org.junit.Test
 class ApiHttpSafetyTest {
   private data class Received(val method: String, val headers: Map<String, String>, val body: ByteArray)
 
-  private class Fixture(private val reply: String, private val holdOpenMs: Long = 0) : Closeable {
+  private class Fixture(private val reply: String, private val holdOpen: CountDownLatch? = null) : Closeable {
     private val server = ServerSocket(0, 8, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
     val url = "http://127.0.0.1:${server.localPort}/v1/fixture"
     val requests = CopyOnWriteArrayList<Received>()
@@ -67,7 +67,7 @@ class ApiHttpSafetyTest {
             requests.add(Received(method, headers, body))
             it.getOutputStream().write(reply.toByteArray(Charsets.US_ASCII))
             it.getOutputStream().flush()
-            if (holdOpenMs > 0) Thread.sleep(holdOpenMs)
+            holdOpen?.let { check(it.await(5, TimeUnit.SECONDS)) { "Fixture response was not released" } }
           }
         }
       } catch (error: Throwable) {
@@ -165,14 +165,17 @@ class ApiHttpSafetyTest {
 
   @Test fun receivedHttpHeadersSurviveBodyTimeoutAndCancellation() {
     for (cancel in listOf(false, true)) {
-      Fixture(response(401, "partial", 100), holdOpenMs = 500).use { fixture ->
+      val releaseBody = CountDownLatch(1)
+      Fixture(response(401, "partial", 100), holdOpen = releaseBody).use { fixture ->
         val knownHttp = AtomicReference<ApiHttpReply?>()
         val received = CountDownLatch(1)
-        val client = ApiHttpSafety.clientBuilder(OkHttpClient(), ConnectionPool(0, 1, TimeUnit.SECONDS), 150,
+        // Allow time to establish the connection. The fixture stalls the body
+        // until this call finishes, so an EOF cannot substitute for interruption.
+        val client = ApiHttpSafety.clientBuilder(OkHttpClient(), ConnectionPool(0, 1, TimeUnit.SECONDS), 2000,
           ensureActive = {}, onHttpErrorHeaders = { knownHttp.set(it); received.countDown() }).build()
         val call = client.newCall(Request.Builder().url(fixture.url).build())
         val canceller = if (cancel) thread(isDaemon = true) {
-          check(received.await(1, TimeUnit.SECONDS))
+          check(received.await(3, TimeUnit.SECONDS))
           call.cancel()
         } else null
         try {
@@ -187,8 +190,12 @@ class ApiHttpSafetyTest {
           assertEquals("0", reply.headers["retry-after"])
           assertEquals("retained", reply.headers["x-fixture"])
           assertEquals("", reply.body)
-          fixture.assertCount(1)
-        } finally { canceller?.join(1000); stop(client) }
+        } finally {
+          releaseBody.countDown()
+          canceller?.join(3000)
+          stop(client)
+        }
+        fixture.assertCount(1)
       }
     }
   }

@@ -35,7 +35,6 @@ export const HomeScreen = React.memo(function HomeScreen() {
     serverSelectionMode,
     selectedLocationId,
     connectionPhase,
-    pulseProgress,
     activeProfile,
     selectedLocation,
     selectedLatencyText,
@@ -108,14 +107,14 @@ export const HomeScreen = React.memo(function HomeScreen() {
             router.push('/(app)/settings');
           }}
           powerButtonDisabled={powerButtonDisabled}
-          pulseProgress={pulseProgress}
           selectionMode={serverSelectionMode}
         >
-          {Platform.OS === 'android' && areVpnPreferencesHydrated && transport === 'auto' ? (
-            <Text testID="home-saved-protocol" style={styles.vpnNoticeText}>Авто</Text>
-          ) : null}
           {vpnStatus.state === 'connected' && Platform.OS === 'android' ? (
-            <Text testID="home-active-protocol" style={styles.vpnNoticeText}>Подключено: {vpnStatus.transport === 'vless' ? 'VLESS' : 'AmneziaWG'}</Text>
+            <Text testID="home-active-protocol" style={styles.vpnNoticeText}>
+              {areVpnPreferencesHydrated && transport === 'auto' ? 'Авто · ' : ''}Подключено: {vpnStatus.transport === 'vless' ? 'VLESS' : 'AmneziaWG'}
+            </Text>
+          ) : Platform.OS === 'android' && areVpnPreferencesHydrated && transport === 'auto' ? (
+            <Text testID="home-saved-protocol" style={styles.vpnNoticeText}>Авто</Text>
           ) : null}
           <ServiceNotice />
           <MobileUpdateNoticeBanner onOpen={openUpdateCenter} />

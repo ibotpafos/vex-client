@@ -1,7 +1,6 @@
 import { ChevronRight, MapPin, Power, Settings, Shield } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import {
-  type Animated,
   ImageBackground,
   type ImageSourcePropType,
   StyleSheet,
@@ -42,7 +41,6 @@ type LocationHomeHeroProps = {
   onSettingsPress: () => void;
   powerButtonDisabled: boolean;
   protocolLabel?: 'AWG' | 'VLESS';
-  pulseProgress: Animated.Value;
   selectionMode: ServerSelectionMode;
 };
 
@@ -321,6 +319,7 @@ const styles = StyleSheet.create({
     color: '#B7C0C3',
     fontSize: 14,
     lineHeight: 20,
+    minHeight: 40,
     marginTop: 4,
     maxWidth: 168,
     textAlign: 'center',

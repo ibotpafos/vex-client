@@ -15,7 +15,6 @@ import {
 import { sessionLoadFailureDiagnosticsSnapshot } from '../src/auth/sessionDiagnostics';
 import { isCurrentSessionMutation } from '../src/auth/sessionMutationGuard';
 import { loadSessionWithRetry, loadWithRetry } from '../src/auth/sessionLoadRetry';
-import { vpnConnectionAnimationsEnabled } from '../src/vpn/vpnAnimationPolicy';
 import { formatQuotaBytes, formatQuotaUsage, hasQuotaLimit, quotaHeadline, quotaProgress, quotaRemainingBytes } from '../src/components/traffic-quota-presentation';
 import { createHash } from 'node:crypto';
 import realSourceLoader from './helpers/real-source-loader.cjs';
@@ -674,12 +673,6 @@ assertEqual(
   assertEqual(devicePushTokenPath, '/v1/vpn/push-token');
   assertDeepEqual(fcmPushRegistration(' native-fcm-token '), { provider: 'fcm', token: 'native-fcm-token' });
   assertEqual(fcmPushRegistration('  '), null);
-}
-
-{
-  assertEqual(vpnConnectionAnimationsEnabled('android'), false);
-  assertEqual(vpnConnectionAnimationsEnabled('ios'), true);
-  assertEqual(vpnConnectionAnimationsEnabled('web'), true);
 }
 
 {

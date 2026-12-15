@@ -300,7 +300,7 @@ export function listenVpnStatusChanged(listener: (status: VpnStatus) => void): (
     return null;
   }
 
-  const subscription = emitter.addListener(vpnStatusChangedEvent, (status: Object) => {
+  const subscription = emitter.addListener(vpnStatusChangedEvent, (status: object) => {
     const normalizedStatus = normalizeVpnStatus(status as VpnStatus);
     updateCachedVpnStatus(normalizedStatus);
     listener(normalizedStatus);

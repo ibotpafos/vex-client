@@ -46,7 +46,7 @@ import {
   playWarningHaptic,
 } from "@/native/haptics";
 import { OTPCodeInput } from "@/components/otp-code-input";
-import { UniversalSignInWelcome } from "@/components/universal-sign-in-welcome";
+import { AndroidSignInWelcome, UniversalSignInWelcome } from "@/components/universal-sign-in-welcome";
 import { SignInBottomSheet } from "@/components/sign-in-bottom-sheet";
 import { resetVpnProfileCache } from "@/vpn/profile";
 import * as SecureStore from "@/native/secureStore";
@@ -476,6 +476,15 @@ export default function SignInScreen() {
   const sheetIntro = "Введите email — пришлём одноразовый код.";
   const sheetButtonStyle = { width: Math.max(0, width - 40), borderRadius: 10 };
   const sheetButtonModifiers = Platform.OS === "android" ? [defaultMinSize({ minHeight: 48 })] : undefined;
+  const onContinue = () => {
+    playLightImpactHaptic();
+    setAuthError(null);
+    setAuthNotice(null);
+    requestAnimationFrame(() => setEntryStep("email"));
+  };
+  const android = Platform.OS === "android";
+  const welcome = android ? <AndroidSignInWelcome onContinue={onContinue} /> : null;
+  if (android && entryStep === "welcome") return welcome;
   const emailContent = (
     <Column spacing={12} style={styles.sheetContent} testID="sign-in-sheet">
       <Column spacing={12}>
@@ -543,21 +552,14 @@ export default function SignInScreen() {
     </Column>
   );
 
-  return (
+  const host = (
     <Host
       colorScheme="dark"
       seedColor={vexTheme.colors.accent}
-      style={styles.fullScreenHost}
+      style={android ? styles.androidSheetHost : styles.fullScreenHost}
       useViewportSizeMeasurement
     >
-      <UniversalSignInWelcome
-        onContinue={() => {
-          playLightImpactHaptic();
-          setAuthError(null);
-          setAuthNotice(null);
-          requestAnimationFrame(() => setEntryStep("email"));
-        }}
-      />
+      {!android ? <UniversalSignInWelcome onContinue={onContinue} /> : null}
       <SignInBottomSheet
         isPresented={entryStep === "email"}
         onDismiss={() => setEntryStep("welcome")}
@@ -566,6 +568,7 @@ export default function SignInScreen() {
       </SignInBottomSheet>
     </Host>
   );
+  return android ? <>{welcome}{host}</> : host;
 }
 
 const styles = {
@@ -595,6 +598,7 @@ const styles = {
   fullScreenHost: {
     flex: 1,
   },
+  androidSheetHost: { position: 'absolute' as const, top: 0, bottom: 0, left: 0, right: 0 },
   notice: {
     color: vexTheme.colors.accent,
     fontSize: 14,

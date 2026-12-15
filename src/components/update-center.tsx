@@ -22,7 +22,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { installManualUpdate } from "@/api/manualUpdateInstall";
+import { installWithProgress } from "./install-with-progress";
 import {
   assessManualUpdateCenter,
   canUseOtaUpdate,
@@ -267,6 +267,7 @@ function MobileUpdateCenterContent({
 }) {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [apkProgress, setApkProgress] = useState<string | null>(null);
   const [isOtaActionBusy, setIsOtaActionBusy] = useState(false);
   const otaActionRunningRef = useRef(false);
   const ota = useOtaPresentation();
@@ -346,6 +347,7 @@ function MobileUpdateCenterContent({
   }, [ota, updateQuery]);
 
   const handlePrimaryPress = useCallback(async () => {
+    if (otaActionRunningRef.current) return;
     setActionError(null);
     if (signingMigration) {
       try {
@@ -430,7 +432,9 @@ function MobileUpdateCenterContent({
         playSuccessHaptic();
         return;
       }
-      await installManualUpdate(update, platform);
+      otaActionRunningRef.current = true;
+      setIsOtaActionBusy(true);
+      await installWithProgress(update, platform, setApkProgress);
       playSuccessHaptic();
     } catch (error) {
       playErrorHaptic();
@@ -439,6 +443,9 @@ function MobileUpdateCenterContent({
           ? error.message
           : "Не удалось открыть ссылку обновления.",
       );
+    } finally {
+      otaActionRunningRef.current = false;
+      setIsOtaActionBusy(false);
     }
   }, [
     assessment.preflight.error,
@@ -502,6 +509,7 @@ function MobileUpdateCenterContent({
           затем удалите старый VEX.
         </Text>
       ) : null}
+      {apkProgress ? <InfoRow label="Обновление" value={apkProgress} /> : null}
       {actionError ? <Text style={styles.error}>{actionError}</Text> : null}
       <View style={styles.actions}>
         <Pressable
@@ -513,7 +521,7 @@ function MobileUpdateCenterContent({
           ]}
         >
           <Text style={styles.primaryText}>
-            {isPrimaryBusy
+            {apkProgress ? "Обновляем" : isPrimaryBusy
               ? "Проверяем"
               : otaReadyWithoutMetadata
                 ? "Применить"

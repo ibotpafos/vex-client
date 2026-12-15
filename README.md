@@ -13,6 +13,9 @@ This repository contains VEX client applications for desktop and mobile. It inte
 
 ## Release Model
 
+See [Android update delivery and verification](docs/android-release-migration.md#incremental-downloads)
+for the updater, retry behavior and release checks.
+
 Native macOS uses its native build and packaging scripts; Android and iOS use
 Expo/EAS. Production promotion always
 stays local in the private VPN repository.

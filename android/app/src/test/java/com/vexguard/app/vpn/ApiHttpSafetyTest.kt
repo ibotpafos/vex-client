@@ -38,9 +38,10 @@ class ApiHttpSafetyTest {
     private val failure = AtomicReference<Throwable?>()
     private val worker = thread(isDaemon = true, name = "api-http-loopback") {
       try {
-        server.soTimeout = 300
         while (!server.isClosed) {
           val socket = try { server.accept() } catch (_: SocketTimeoutException) { break }
+          // Start the duplicate-request window only after the client has connected.
+          server.soTimeout = 300
           socket.use {
             it.soTimeout = 1500
             val input = it.getInputStream()

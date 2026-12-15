@@ -885,8 +885,6 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
     private const val DISCONNECT_HARD_RECOVERY_MS = VpnNetworkRecoveryTiming.DISCONNECT_HARD_RECOVERY_MS
     private const val CONNECT_HARD_RECOVERY_MS = VpnNetworkRecoveryTiming.CONNECT_HARD_RECOVERY_MS
     private const val NETWORK_RECOVERY_HARD_TIMEOUT_RETRY_MS = 5_000L
-    private const val UPDATE_DOWNLOAD_CONNECT_TIMEOUT_MS = 30_000
-    private const val UPDATE_DOWNLOAD_READ_TIMEOUT_MS = 60_000
     private const val UPDATE_PREFERENCES = "vex_android_update"
     private const val PENDING_UPDATE_APK_PATH = "pending_apk_path"
   }
@@ -915,49 +913,20 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
     }
 
     val output = File(updatesDir, "VEX-update.apk")
-    val digest = MessageDigest.getInstance("SHA-256")
-    var totalBytes = 0L
-
-    val connection = url.openConnection().apply {
-      connectTimeout = UPDATE_DOWNLOAD_CONNECT_TIMEOUT_MS
-      readTimeout = UPDATE_DOWNLOAD_READ_TIMEOUT_MS
-    }
-
-    connection.getInputStream().use { input ->
-      output.outputStream().use { fileOutput ->
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        while (true) {
-          val read = input.read(buffer)
-          if (read <= 0) break
-          digest.update(buffer, 0, read)
-          fileOutput.write(buffer, 0, read)
-          totalBytes += read
-        }
+    val actualChecksum = ApkTransfer.download(
+      url, File(reactContext.applicationInfo.sourceDir), output, checksumSha256?.trim().orEmpty(),
+    ) { done, total ->
+      if (reactContext.hasActiveReactInstance()) {
+        val event = Arguments.createMap()
+        event.putDouble("done", done.toDouble())
+        event.putDouble("total", total.toDouble())
+        reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+          .emit("VexApkProgress", event)
       }
     }
-
-    if (totalBytes <= 0L) {
-      output.delete()
-      throw IllegalStateException("Downloaded APK is empty.")
-    }
-
-    val actualChecksum = digest.digest().joinToString("") { "%02x".format(it) }
-    val expectedChecksum = checksumSha256?.trim().orEmpty()
-    val checksumVerified = expectedChecksum.isNotEmpty() && actualChecksum.equals(expectedChecksum, ignoreCase = true)
-    if (expectedChecksum.isNotEmpty() && !checksumVerified) {
-      output.delete()
-      checksumSidecar(output).delete()
-      throw IllegalStateException("Downloaded APK checksum mismatch.")
-    }
-
-    if (checksumVerified) {
-      checksumSidecar(output).writeText(actualChecksum)
-    } else {
-      checksumSidecar(output).delete()
-    }
-
-    verifyDownloadedApkIdentity(output, checksumVerified = checksumVerified)
-    return ApkDownloadResult(output, totalBytes, actualChecksum)
+    verifyDownloadedApkIdentity(output, checksumVerified = true)
+    checksumSidecar(output).writeText(actualChecksum)
+    return ApkDownloadResult(output, output.length(), actualChecksum)
   }
 
   private fun verifyDownloadedApkIdentity(apkFile: File, checksumVerified: Boolean = false) {
@@ -1135,23 +1104,7 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
       sidecar.delete()
       return false
     }
-    val actual = sha256File(apkFile)
-    return expected.equals(actual, ignoreCase = true)
-  }
-
-  private fun sha256File(file: File): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    file.inputStream().use { input ->
-      val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-      while (true) {
-        val bytesRead = input.read(buffer)
-        if (bytesRead <= 0) {
-          break
-        }
-        digest.update(buffer, 0, bytesRead)
-      }
-    }
-    return digest.digest().joinToString("") { "%02x".format(it) }
+    return expected.equals(ApkTransfer.sha256(apkFile), ignoreCase = true)
   }
 
   private fun checksumSidecar(apkFile: File): File {

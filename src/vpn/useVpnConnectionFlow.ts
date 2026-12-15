@@ -397,14 +397,17 @@ export function useVpnConnectionFlow({
     // Consume before any fallible work: a failed attempt cannot preserve old success.
     const evidence = qualifiedLocationRef.current;
     qualifiedLocationRef.current = null;
-    const networkBefore = await readBoundedNetworkObservation();
+    // Only a previous automatic choice needs a network match before profile resolution.
+    const observation = readBoundedNetworkObservation();
+    const selectionNetwork = evidence && serverSelectionMode === 'auto' && requestedLocationId === undefined
+      ? await observation : null;
     requireCurrentOperation();
     const ageMs = evidence ? Date.now() - evidence.verifiedAt : -1;
     const qualifiedLocation = evidence && session && evidence.userId === session.user.id
       && evidence.isCurrent === isCurrentSessionOperation && evidence.isCurrent()
       && ageMs >= 0 && ageMs <= qualifiedLocationMaxAgeMs
       && evidence.transport === (protocol ?? transportPreference ?? 'amneziawg')
-      && networkBefore?.networkClass === evidence.networkClass && networkBefore.generation === evidence.generation
+      && selectionNetwork?.networkClass === evidence.networkClass && selectionNetwork.generation === evidence.generation
       ? protocolLocations.find(location => location.id === evidence.locationId && isSelectableLocation(location))
       : undefined;
     void waitForAnimation;
@@ -436,6 +439,9 @@ export function useVpnConnectionFlow({
     if (!androidVpnProfileWithinBinderBudget(Platform.OS, profile.config)) {
       throw new Error('Android VPN profile exceeds the safe route limit. Refresh the profile before connecting.');
     }
+    // Never use a sample that completed after tunnel admission as pre-connect evidence.
+    const networkBefore = await Promise.race([observation, null]);
+    requireCurrentOperation();
     let connected: ConnectedVpnAttempt | null = null;
     let connectedLocationId = profileLocationId;
     let lastConnectError: unknown;
@@ -534,7 +540,7 @@ export function useVpnConnectionFlow({
       throw error;
     }
 
-    const networkAfter = await readBoundedNetworkObservation();
+    const networkAfter = networkBefore ? await readBoundedNetworkObservation() : null;
     requireCurrentOperation();
 
     if (connectedLocationId !== selectedLocationId) {

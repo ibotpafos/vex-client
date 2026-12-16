@@ -107,7 +107,6 @@ jobs:
       VEX_LOCAL_RELEASE_CACHE_ROOT: ${{ github.workspace }}/.ci-cache
       VEX_LOCAL_CACHE_MOVE_EXISTING: "0"
       VEX_LOCAL_RELEASE_CACHE_STRICT: "0"
-      GRADLE_USER_HOME: ${{ github.workspace }}/.ci-cache/gradle-user-home
       GOCACHE: ${{ github.workspace }}/.ci-cache/go-build
       GOMODCACHE: ${{ github.workspace }}/.ci-cache/go-mod
     steps:
@@ -117,10 +116,21 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle.properties
+            android/gradle/wrapper/gradle-wrapper.properties
+            android/gradle/*.toml
+            package-lock.json
+            scripts/bootstrap_amneziawg_android.sh
+            scripts/android_sdk_packages.txt
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: "1.26.12"
@@ -130,7 +140,8 @@ jobs:
         run: |
           bash scripts/install_android_sdk_components.sh
       - name: Build debug APK and run all Android debug unit suites in one Gradle invocation
-        run: npm run android:build:debug:fast -- :app:testDebugUnitTest --stacktrace --no-daemon
+        # setup-java caches ~/.gradle. Keep signed builds in their separate Gradle home.
+        run: GRADLE_USER_HOME="$HOME/.gradle" npm run android:build:debug:fast -- :app:testDebugUnitTest --stacktrace --no-daemon
 
   macos:
     name: macOS affected suites

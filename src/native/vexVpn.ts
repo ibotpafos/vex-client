@@ -61,6 +61,7 @@ export type WireGuardKeyPair = {
 };
 
 type VexVpnNativeModule = {
+  setQuickAction?(action: 'connect' | 'disconnect' | 'open'): void;
   addListener?(eventName: string): void;
   removeListeners?(count: number): void;
   needsPermission(): Promise<boolean>;
@@ -135,6 +136,10 @@ function requireNativeModule(): VexVpnNativeModule {
     throw new Error('VexVpn native module is not linked. Rebuild the Expo dev build.');
   }
   return nativeModule;
+}
+
+export function publishQuickAction(action: 'connect' | 'disconnect' | 'open') {
+  if (Platform.OS === 'android') nativeModule?.setQuickAction?.(action);
 }
 
 export async function needsVpnPermission(): Promise<boolean> {

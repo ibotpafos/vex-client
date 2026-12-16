@@ -1438,7 +1438,8 @@ function runVpnConnectTimingSourceContractTests(): void {
     true,
   );
   assertEqual(
-    /const firstAttemptTimeoutMs = isUnverifiedProfileSource\(profile\)\s*\?\s*cachedConnectAttemptTimeoutMs\s*:\s*connectAttemptTimeoutMs;/.test(source),
+    /const cachedPeer = isUnverifiedProfileSource\(profile\);\s*const firstAttemptTimeoutMs = cachedPeer\s*\?\s*cachedConnectAttemptTimeoutMs\s*:\s*connectAttemptTimeoutMs;/.test(source)
+      && source.includes('cachedPeer: cachedPeer && attemptIndex === 0'),
     true,
   );
   assertEqual(

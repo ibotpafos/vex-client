@@ -75,6 +75,7 @@ async function run(scenario) {
     Date, Error,
     requireCurrentSession: () => {}, isCurrentSessionOperation: () => true,
     transportPreference: 'amneziawg', routingMode: 'full_tunnel',
+    failedAutoRoute: { current: null },
     qualifiedLocationRef: { current: null }, qualifiedLocationMaxAgeMs: 5 * 60_000,
     readBoundedNetworkObservation: async () => {
       if (scenario.name === 'first_attempt_succeeds') await new Promise(resolve => setImmediate(resolve));

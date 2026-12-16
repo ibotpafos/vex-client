@@ -365,6 +365,27 @@ for (const timeoutMs of [10_000, 15_000]) {
   });
 }
 
+test('a silent cached AWG peer yields to recovery after a retry, but proof in progress gets the full deadline', async () => {
+  for (const handshakeAt of [Infinity, 5500]) {
+    let now=0;
+    const check=waitForVerifiedVpnConnection(pending, async () => ({
+      ...pending, verified:now>=9000, dataPlaneVerified:now>=9000,
+      latestHandshakeEpochMillis:now>=handshakeAt ? 123 : 0,
+      verificationReason:now>=handshakeAt ? 'data_plane_pending' : 'handshake_pending',
+    }), {
+      requireDataPlane:true, expectedDataPlaneGeneration:pending.dataPlaneGeneration,
+      cachedPeer:true, timeoutMs:15000, now:()=>now, wait:async ms=>{now+=ms;},
+    });
+    if (handshakeAt===Infinity) {
+      await assert.rejects(check,/traffic verification timed out/);
+      assert.ok(now>=5500 && now<=7000, String(now));
+    } else {
+      assert.equal((await check).verified,true);
+      assert.equal(now,9000);
+    }
+  }
+});
+
 test('an unresponsive peer exhausts the deadline without accepting a stale handshake', async () => {
   let now = 0;
   await assert.rejects(waitForVerifiedVpnConnection(pending, async () => ({

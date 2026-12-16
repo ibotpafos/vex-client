@@ -19,7 +19,7 @@ cannot supply a new hostname exception; unrecognized destinations follow the
 signed IP policy. Unknown/stale FakeIP addresses are rejected.
 
 The only built-in control exception is TCP/443 for the exact hosts
-`vexguard.app`, `www.vexguard.app`, `api.vexguard.app` and `api2.vexguard.app`
+`vexguard.app`, `www.vexguard.app` and `api.vexguard.app`
 through the same per-host identity, including missing/expired policy or stopped
 AWG transport. This does not grant subdomains or shared CDN IPs DIRECT access.
 Before VPN capture starts, these API hosts use ordinary system connectivity;

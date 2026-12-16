@@ -53,6 +53,7 @@ class ApkTransferTest {
       }
       val hash = digest.digest().joinToString("") { "%02x".format(it) }
       val sent = java.util.concurrent.atomic.AtomicLong()
+      val interruptedAt = java.util.concurrent.atomic.AtomicLong(-1)
       val mode = java.util.concurrent.atomic.AtomicReference("normal")
       fun serve(socket: java.net.Socket) {
         socket.use {
@@ -68,8 +69,12 @@ class ApkTransferTest {
             else -> range.substringBefore("-").toInt()
           }
           val end = if (partial && !range!!.startsWith("-")) range.substringAfter("-").toInt() else sizeBytes - 1
-          val interrupted = mode.get() == "interrupt" && partial && start == 0
+          // A real APK may start with a large reusable block. Interrupt a
+          // downloaded range, never the suffix request or a locally copied byte.
+          val bodyRange = partial && !range!!.startsWith("-")
+          val interrupted = mode.get() == "interrupt" && bodyRange && end - start >= 65536
           val size = if (interrupted) 65536 else end - start + 1
+          if (interrupted) interruptedAt.set(start.toLong() + size)
           val response = it.getOutputStream()
           val status = if (partial) "206 Partial Content" else "200 OK"
           response.write(buildString {
@@ -85,7 +90,7 @@ class ApkTransferTest {
             while (left > 0) {
               val n = input.read(buffer, 0, minOf(left, buffer.size))
               check(n > 0)
-              if (mode.get() == "corrupt" && partial && start == 0 && left == size) {
+              if (mode.get() == "corrupt" && bodyRange && left == size) {
                 buffer[0] = (buffer[0].toInt() xor 1).toByte()
               }
               response.write(buffer, 0, n)
@@ -130,14 +135,18 @@ class ApkTransferTest {
       assertEquals(0L, sent.get())
       output.delete()
       val part = File(dir, "download.$hash.part")
+      sent.set(0)
       mode.set("interrupt")
       assertThrows(java.io.IOException::class.java) { ApkTransfer.download(url, old, output, hash) }
       assertFalse(output.exists())
-      assertEquals(65536L, part.length())
+      assertTrue(interruptedAt.get() >= 65536L)
+      assertEquals(interruptedAt.get(), part.length())
+      val previouslyDownloaded = sent.get() - 256 * 1024L
+      assertTrue(previouslyDownloaded >= 65536L)
       mode.set("normal")
       sent.set(0)
       download()
-      assertEquals(deltaBytes - 65536, sent.get())
+      assertEquals(deltaBytes - previouslyDownloaded, sent.get())
       assertFalse(part.exists())
       output.delete()
       sent.set(0)

@@ -99,6 +99,21 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
 
   override fun getName(): String = "VexVpn"
 
+  @ReactMethod
+  fun setQuickAction(action: String) {
+    if (action !in setOf("connect", "disconnect", "open")) return
+    verificationHandler.post {
+      if (reactContext.hasActiveReactInstance()) VexQuickControls.publish(reactContext, this, action)
+    }
+  }
+
+  internal fun sendQuickAction(action: String): Boolean {
+    if (!reactContext.hasActiveReactInstance()) return false
+    reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+      .emit("VexQuickAction", action)
+    return true
+  }
+
   override fun getConstants(): MutableMap<String, Any> =
     (super.getConstants() ?: emptyMap()).toMutableMap().apply {
       this["apiRecoveryHosts"] = ApiRecoveryPolicy.recoveryHosts()
@@ -623,6 +638,7 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
   }
 
   override fun invalidate() {
+    verificationHandler.post { VexQuickControls.detach(reactContext, this) }
     apiRecoveryTransport.close()
     apiMutationTransport.close()
     verificationTimers.clear()

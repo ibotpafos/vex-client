@@ -140,16 +140,16 @@ test('overlapping scopes cannot disable each other or leak into later requests',
   assert.equal(await api.rawRequest('/v1/vpn/profile'), 'normal'); assert.equal(count, 1);
 });
 
-test('reserve excluded by the shipped recovery allowlist uses Expo Fetch, never unsupported native recovery', async () => {
+test('legacy recovery retries only the canonical API', async () => {
   const normal=[];let recovery=0;
   const api=client({fetch:async(url,init)=>{normal.push([url,init]);return {ok:true,status:200,text:async()=> 'reserve'};}, native:{
-    requestApiRecovery:async()=>{recovery++;throw new TypeError('Network request failed');},cancelApiRecovery(){},
+    requestApiRecovery:async()=>{if(++recovery===1)throw new TypeError('Network request failed');return reply('reserve');},cancelApiRecovery(){},
   }});
   assert.equal(await api.withProfileRecoveryTransport(()=>api.rawRequest('/v1/vpn/profile')),'reserve');
-  assert.equal(recovery,1);assert.equal(normal[0][0],'https://api2.vexguard.app/v1/vpn/profile');assert.equal(normal[0][1].redirect,'error');
+  assert.equal(recovery,2);assert.equal(normal.length,0);
 });
 
-test('new binaries advertise api2 recovery support; old binaries never infer it from generic failures', async () => {
+test('advertised legacy hosts cannot redirect recovery retries', async () => {
   const calls=[];
   const api=client({fetch:async()=>assert.fail('new native reserve must retain recovery transport'),native:{
     apiRecoveryHosts:['api.vexguard.app','api2.vexguard.app','evil.test'],
@@ -157,7 +157,7 @@ test('new binaries advertise api2 recovery support; old binaries never infer it 
     cancelApiRecovery(){},
   }});
   assert.equal(await api.withProfileRecoveryTransport(()=>api.rawRequest('/v1/vpn/profile')),'reserve recovery');
-  assert.deepEqual(calls,['https://api.vexguard.app/v1/vpn/profile','https://api2.vexguard.app/v1/vpn/profile']);
+  assert.deepEqual(calls,['https://api.vexguard.app/v1/vpn/profile','https://api.vexguard.app/v1/vpn/profile']);
 });
 
 test('advertised host subset is honored without widening the fixed first-party trust list',async()=>{

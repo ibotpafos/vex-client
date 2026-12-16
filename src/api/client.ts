@@ -1,5 +1,5 @@
 import { fetch as expoFetch } from 'expo/fetch';
-import { apiOrigins, apiUrlFromOrigin, vexApiBaseUrl, realtimeApiBaseUrl, absolutizeUrl } from './config';
+import { apiOrigins, isLocalApi, apiUrlFromOrigin, vexApiBaseUrl, realtimeApiBaseUrl, absolutizeUrl } from './config';
 import { NativeModules, Platform } from 'react-native';
 import { getAppInfo, getOrCreateDeviceId } from '@/native/appInfo';
 import { androidExperimentalRoutingEnabled, androidProfilePlatform } from '@/vpn/androidRoutingSafety';
@@ -78,7 +78,7 @@ function recoveryModule(url: string): RecoveryModule | undefined {
     const legacyHosts = ['vexguard.app', 'www.vexguard.app', 'api.vexguard.app'];
     // New binaries advertise hostnames; old binaries must retain their shipped policy.
     const hosts = Array.isArray(module.apiRecoveryHosts)
-      ? module.apiRecoveryHosts.filter(host => [...legacyHosts, 'api2.vexguard.app'].includes(host)) : legacyHosts;
+      ? module.apiRecoveryHosts.filter(host => legacyHosts.includes(host)) : legacyHosts;
     if (parsed.protocol !== 'https:' || !hosts.includes(parsed.hostname)
       || (parsed.port !== '' && parsed.port !== '443') || parsed.username || parsed.password || parsed.hash
       || !parsed.pathname.startsWith('/v1/') || decodeURIComponent(parsed.pathname).split('/').some(part => part === '.' || part === '..')) return undefined;
@@ -213,13 +213,11 @@ async function requestWithinDeadline(path: string, options: RequestOptions, sign
   // Check before probes, metadata or credential-bearing I/O. Expo OkHttp can replay bodies.
   if (Platform.OS === 'android' && isUnsafeMethod(method)) {
     requireMutationModule();
-    if (apiOrigins.length === 1) {
+    if (isLocalApi) {
       throw new ApiRequestError('Запросы через локальный API-прокси на Android недоступны.', { code: 'native_mutation_origin_unsupported' });
     }
   }
-  let originIndex = method !== 'GET' && apiOrigins.length > 1
-    ? await selectMutationOrigin(signal, deadline, useRecoveryTransport, state) : 0;
-  let originLocked = false;
+  if (method !== 'GET' && !isLocalApi) await probeBeforeMutation(signal, deadline, useRecoveryTransport, state);
   const maxAttempts = method === 'GET' ? Math.max(0, Math.min(getRequestRetryCount, options.retryCount ?? getRequestRetryCount)) + 1 : 1;
   let lastError: unknown;
 
@@ -227,20 +225,16 @@ async function requestWithinDeadline(path: string, options: RequestOptions, sign
     try {
       requireRequestTime(signal, deadline);
       const remaining = deadline - Date.now();
-      const canFailOver = method === 'GET' && apiOrigins.length > 1 && attempt < maxAttempts;
-      const attemptDeadline = canFailOver ? Date.now() + Math.min(8000, remaining / 2) : deadline;
-      return await boundedAttempt(path, options, method, signal, attemptDeadline, useRecoveryTransport, apiOrigins[originIndex], false, state);
+      const canRetry = method === 'GET' && !isLocalApi && attempt < maxAttempts;
+      const attemptDeadline = canRetry ? Date.now() + Math.min(8000, remaining / 2) : deadline;
+      return await boundedAttempt(path, options, method, signal, attemptDeadline, useRecoveryTransport, apiOrigins[0], false, state);
     } catch (error) {
       lastError = error;
       if (signal.aborted || Date.now() >= deadline || attempt >= maxAttempts || !isRetryableRequestError(error)) {
         throw normalizeApiRequestError(error);
       }
-      if (error instanceof ApiRequestError && error.status) originLocked = true;
-      const previousOrigin = originIndex;
-      if (!originLocked && !(error instanceof ApiRequestError && (error.status || error.code === 'maintenance'))) {
-        originIndex = Math.min(originIndex + 1, apiOrigins.length - 1);
-      }
-      const retryDelayMs = Math.max(originIndex !== previousOrigin ? 0 : requestRetryDelayMs * attempt,
+      const immediateRetry = !isLocalApi && attempt === 1 && !(error instanceof ApiRequestError && (error.status || error.code === 'maintenance'));
+      const retryDelayMs = Math.max(immediateRetry ? 0 : requestRetryDelayMs * attempt,
         error instanceof ApiRequestError ? error.retryAfterMs ?? 0 : 0);
       // Preserve the server error when its requested wait cannot fit. Starting
       // another request early would violate throttling and amplify an outage.
@@ -255,19 +249,18 @@ async function requestWithinDeadline(path: string, options: RequestOptions, sign
 }
 
 /** Probe with no bearer, caller headers, device identity, body or idempotency key.
- * Only transport failure can select reserve; any HTTP rejection stops selection.
- * Always probe primary again on the next operation, without sticky fallback state.
+ * Retry the anonymous probe once on transport failure. Never replay a mutation.
  */
-async function selectMutationOrigin(signal: AbortSignal, deadline: number, recovery: boolean, state: RequestState): Promise<number> {
-  for (let index = 0; index < apiOrigins.length; index++) {
+async function probeBeforeMutation(signal: AbortSignal, deadline: number, recovery: boolean, state: RequestState): Promise<void> {
+  for (let index = 0; index < 2; index++) {
     requireRequestTime(signal, deadline);
     const remaining = deadline - Date.now();
     const probeDeadline = Date.now() + Math.min(4000, remaining / (index === 0 ? 3 : 2));
     try {
-      await boundedAttempt('/v1/billing/plans', { suppressErrorLog: true }, 'GET', signal, probeDeadline, recovery, apiOrigins[index], true, state);
-      return index;
+      await boundedAttempt('/v1/billing/plans', { suppressErrorLog: true }, 'GET', signal, probeDeadline, recovery, apiOrigins[0], true, state);
+      return;
     } catch (error) {
-      if (signal.aborted || Date.now() >= deadline || index === apiOrigins.length - 1
+      if (signal.aborted || Date.now() >= deadline || index === 1
         || (error instanceof ApiRequestError && (error.status || error.code === 'maintenance'))
         || !isRetryableRequestError(error)) throw error;
     }

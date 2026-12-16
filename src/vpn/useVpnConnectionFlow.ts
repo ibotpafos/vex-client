@@ -138,6 +138,7 @@ export function useVpnConnectionFlow({
   const vlessAvailabilityRef = useRef({ supportsVless, availableLocations, userId: session?.user.id, isCurrent: isCurrentSessionOperation });
   vlessAvailabilityRef.current = { supportsVless, availableLocations, userId: session?.user.id, isCurrent: isCurrentSessionOperation };
   const qualifiedLocationRef = useRef<QualifiedLocation | null>(null);
+  const failedAutoRoute = useRef<{ id: string; at: number; owner: () => boolean } | null>(null);
   const lastVerifiedTransportRef = useRef<{ userId: string; isCurrent: () => boolean; transport: VpnTransport } | null>(null);
   useEffect(() => {
     if (session && isCurrentSessionOperation() && vpnStatus.state === 'connected' && vpnStatus.verified === true) {
@@ -186,7 +187,10 @@ export function useVpnConnectionFlow({
       throw new Error('Android VPN profile exceeds the safe route limit. Refresh the profile before connecting.');
     }
     const endpointAttempts: string[] = [];
-    const applicationSelection = await getVpnApplicationSelection();
+    const [applicationSelection, cachedVpnStatus] = await Promise.all([
+      getVpnApplicationSelection(),
+      Platform.OS === 'android' ? getVpnStatus().catch(() => null) : null,
+    ]);
     requireCurrentOperation();
     if (profile.transport !== 'vless' && Platform.OS === 'android' && session?.user.id && session.accessToken) {
       // Route policy is optional background data: the direct endpoint always
@@ -200,13 +204,12 @@ export function useVpnConnectionFlow({
     let lastError: unknown = new Error('VPN connection failed.');
     // A cached or hot profile is unverified: prove it quickly instead of
     // spending the full attempt budget on an endpoint the server already replaced.
-    const firstAttemptTimeoutMs = isUnverifiedProfileSource(profile)
+    const cachedPeer = isUnverifiedProfileSource(profile);
+    const firstAttemptTimeoutMs = cachedPeer
       ? cachedConnectAttemptTimeoutMs
       : connectAttemptTimeoutMs;
     let firstAttemptMs: number | null = null;
     let nativePreparationCompleted = false;
-    // Поддержка VPN один раз перед циклом попыток — не на каждую итерацию.
-    const cachedVpnStatus = Platform.OS === 'android' ? await getVpnStatus().catch(() => null) : null;
     const reportRoute = (candidate: DynamicRouteCandidate, event: 'connect_failed' | 'connect_succeeded' | 'fallback_failed' | 'fallback_succeeded', status: string) => {
       if (!session?.accessToken) return;
       void submitClientDiagnostics(session.accessToken, {
@@ -265,6 +268,7 @@ export function useVpnConnectionFlow({
           minimumVerificationEpochMillis: nativeStartMs,
           previousConnectionId: previousStatus?.connectionId,
           requireDataPlane: Platform.OS === 'android' && attempt.transport !== 'vless',
+          cachedPeer: cachedPeer && attemptIndex === 0,
           expectedDataPlaneGeneration: startedStatus.dataPlaneGeneration,
           timeoutMs: Platform.OS === 'android' ? 15_000 : 10_000,
           // The native backend can briefly expose the previous peer timestamp
@@ -408,15 +412,22 @@ export function useVpnConnectionFlow({
       && ageMs >= 0 && ageMs <= qualifiedLocationMaxAgeMs
       && evidence.transport === (protocol ?? transportPreference ?? 'amneziawg')
       && selectionNetwork?.networkClass === evidence.networkClass && selectionNetwork.generation === evidence.generation
-      ? protocolLocations.find(location => location.id === evidence.locationId && isSelectableLocation(location))
+      ? protocolLocations.find(location => location.id === evidence.locationId && isSelectableLocation(location)
+        && location.status.trim().toLowerCase() !== 'degraded')
       : undefined;
     void waitForAnimation;
 
     if (serverSelectionMode === 'auto' && requestedLocationId === undefined && requiresVless && protocolLocations.length === 0) {
       throw new Error('VPN-профиль недоступен.');
     }
+    // A verified alternate can move the peer. Avoid immediately retrying its stale predecessor.
+    const failed = failedAutoRoute.current;
+    const rankedLocations = allowAutomaticLocationFallback && protocol === 'amneziawg'
+      && failed && failed.owner === isCurrentSessionOperation && failed.owner()
+      && tapStartedAt >= failed.at && tapStartedAt - failed.at < 90_000
+      ? protocolLocations.filter(location => location.id !== failed.id) : protocolLocations;
     const initialLocationId = serverSelectionMode === 'auto' && requestedLocationId === undefined
-      ? qualifiedLocation?.id ?? chooseBestVpnLocation(protocolLocations)?.id ?? locationId
+      ? qualifiedLocation?.id ?? chooseBestVpnLocation(rankedLocations)?.id ?? chooseBestVpnLocation(protocolLocations)?.id ?? locationId
       : locationId;
     let profile: VpnProfile | null = null;
     let profileLocationId = initialLocationId;
@@ -552,6 +563,10 @@ export function useVpnConnectionFlow({
 
     requireCurrentOperation();
     const verifiedAt = Date.now();
+    if (connected.status.verified === true && allowAutomaticLocationFallback && protocol === 'amneziawg'
+      && connectedLocationId !== profileLocationId && connected.profile.locationId === connectedLocationId) {
+      failedAutoRoute.current = { id: profileLocationId, at: verifiedAt, owner: isCurrentSessionOperation };
+    }
     const actualTransport = connected.profile.transport;
     if (session && connected.status.verified === true
       && (actualTransport === 'amneziawg' || actualTransport === 'vless')

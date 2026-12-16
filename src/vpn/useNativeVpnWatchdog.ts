@@ -239,6 +239,23 @@ export function useNativeVpnWatchdog(input: NativeVpnWatchdogInput): NativeVpnWa
           endpointProbeError: errorMessage(error, 'network_probe_failed'),
         }));
         if (!isCurrent() || input.operationInFlightRef.current) return;
+        // A probe can outlive a network handover. Recheck evidence from this
+        // profile before a stale usage sample can retire a working tunnel.
+        const latest = lastLocalStatusRef.current;
+        if (latest && latest !== latestLocal && latest.deviceId === activeDeviceId &&
+            latest.locationId === input.activeLocationId && latest.profileVersion === activeProfile.profileVersion &&
+            latest.status.state === 'connected' && latest.status.dataPlaneVerified === true &&
+            assessNativeTunnelHealth({
+              transport: activeProfile.transport,
+              deviceUsage: activeUsage,
+              nowMs: Date.now(),
+              staleHandshakeSeconds: input.staleHandshakeSeconds,
+              status: latest.status,
+            }).healthy) {
+          backendHealthFailuresRef.current = 0;
+          recoveryBackoffRef.current = resetRecoveryBackoff();
+          return;
+        }
         const assessment = assessVpnAutopilotIssue({
           healthReasons: health.reasons,
           localStatus,

@@ -11,8 +11,8 @@ export default function AppLayout() {
   return (
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="settings" options={{ headerShown: false }} />
-        <Stack.Screen name="vpn-applications" options={{ headerShown: false }} />
+        <Stack.Screen name="settings" options={{ headerShown: false, animation: Platform.OS === 'android' ? 'none' : 'default' }} />
+        <Stack.Screen name="vpn-applications" options={{ headerShown: false, animation: Platform.OS === 'android' ? 'none' : 'default' }} />
         <Stack.Screen
           name="server-picker"
           options={{

@@ -85,14 +85,14 @@ export function homeConnectionPresentation(phase: ConnectionPhase): HomeConnecti
     case 'connecting':
       return {
         action: 'Подключение',
-        helper: 'Подключаем VPN',
+        helper: 'Связь с сервером',
         status: 'Подключаем VPN',
         tone: 'busy',
       };
     case 'verifying':
       return {
         action: 'Проверяем',
-        helper: 'Проверяем соединение',
+        helper: 'Доступ в сеть',
         status: 'Проверяем доступ',
         tone: 'busy',
       };

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View, type AccessibilityRole, type AccessibilityState } from 'react-native';
+import { Platform, StyleSheet, Text, View, type AccessibilityRole, type AccessibilityState } from 'react-native';
 
 import { vexTheme } from '@/ui/vex-theme';
 import { VexPressable } from '@/ui/vex-ui';
@@ -7,7 +7,7 @@ import { vexMobileType } from '@/ui/vex-mobile-visual';
 
 export function VexSection({ children, title }: { children: ReactNode; title: string }) {
   return (
-    <View style={styles.section}>
+    <View collapsable={Platform.OS !== 'android'} style={styles.section}>
       <Text style={styles.sectionTitle}>{title}</Text>
       <View style={styles.surface}>{children}</View>
     </View>
@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
   surface: {
     backgroundColor: vexTheme.colors.surface,
     borderRadius: 16,
-    overflow: 'hidden',
+    overflow: Platform.OS === 'android' ? 'visible' : 'hidden',
   },
   value: { color: vexTheme.colors.accent, marginTop: 4, ...vexMobileType.metadata },
 });

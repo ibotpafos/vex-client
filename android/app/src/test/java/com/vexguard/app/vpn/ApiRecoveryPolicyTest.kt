@@ -21,7 +21,7 @@ class ApiRecoveryPolicyTest {
   }
 
   @Test fun advertisedRecoveryHostsMatchExactNativeAdmission() {
-    val expected = listOf("vexguard.app", "www.vexguard.app", "api.vexguard.app", "api2.vexguard.app")
+    val expected = listOf("vexguard.app", "www.vexguard.app", "api.vexguard.app")
     assertEquals(expected, ApiRecoveryPolicy.recoveryHosts())
     for (host in ApiRecoveryPolicy.recoveryHosts()) {
       assertTrue(host, ApiRecoveryPolicy.acceptsUrl("https://$host/v1/vpn/profile"))
@@ -44,10 +44,10 @@ class ApiRecoveryPolicyTest {
     }
   }
 
-  @Test fun secondaryApiOriginKeepsExactHttpsHostAndPortScope() {
+  @Test fun retiredApiOriginIsRejected() {
     for (url in listOf("https://api2.vexguard.app/v1/vpn/profile?fresh=1",
       "https://api2.vexguard.app:443/v1/devices")) {
-      assertTrue(url, ApiRecoveryPolicy.acceptsUrl(url))
+      assertFalse(url, ApiRecoveryPolicy.acceptsUrl(url))
     }
     for (url in listOf("http://api2.vexguard.app/v1/profile", "https://api2.vexguard.app:80/v1/profile",
       "https://api2.vexguard.app:444/v1/profile", "https://api2.vexguard.app:0/v1/profile",
@@ -75,7 +75,7 @@ class ApiRecoveryPolicyTest {
     try {
       Locale.setDefault(Locale("tr", "TR"))
       assertTrue(ApiRecoveryPolicy.acceptsUrl("https://API.VEXGUARD.APP/v1/profile"))
-      assertTrue(ApiRecoveryPolicy.acceptsUrl("https://API2.VEXGUARD.APP/v1/profile"))
+      assertFalse(ApiRecoveryPolicy.acceptsUrl("https://API2.VEXGUARD.APP/v1/profile"))
       assertFalse(ApiRecoveryPolicy.acceptsHeader("TRANSFER-ENCODING", "chunked"))
     } finally { Locale.setDefault(previous) }
   }

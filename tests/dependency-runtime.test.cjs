@@ -5,6 +5,17 @@ const { createRequire } = require("node:module");
 const { gzipSync } = require("node:zlib");
 const test = require("node:test");
 
+test("the SVG selector engine still matches nested elements and attributes", () => {
+  const svgRequire = createRequire(require.resolve("react-native-svg"));
+  const select = svgRequire("css-select").default;
+  const { Element } = createRequire(svgRequire.resolve("css-select"))("domhandler");
+  const path = new Element("path", { class: "active", fill: "#fff" });
+  const group = new Element("g", {}, [path]);
+  path.parent = group;
+  assert.deepEqual(select('g > .active[fill="#fff"]:not(rect)', [group]), [path]);
+  assert.deepEqual(select("g > rect", [group]), []);
+});
+
 test("installed HTTP dependencies preserve parsing, error and abort contracts", { timeout: 10000 }, async (t) => {
   const express = require("express");
   const bodyParser = require("body-parser");

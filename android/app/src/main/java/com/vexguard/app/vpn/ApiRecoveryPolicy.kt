@@ -8,7 +8,7 @@ internal object ApiRecoveryPolicy {
   const val MAX_BYTES = 2 * 1024 * 1024
   const val MAX_MUTATION_BYTES = 6 * 1024 * 1024
   const val MAX_CALLS = 8
-  private val hosts = setOf("vexguard.app", "www.vexguard.app", "api.vexguard.app", "api2.vexguard.app")
+  private val hosts = setOf("vexguard.app", "www.vexguard.app", "api.vexguard.app")
 
   // Export a snapshot of the actual admission policy for JS/native compatibility.
   fun recoveryHosts(): List<String> = hosts.toList()

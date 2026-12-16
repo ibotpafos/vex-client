@@ -1,0 +1,5 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp" android:minHeight="48dp"
+    android:initialLayout="@layout/vex_widget" android:previewLayout="@layout/vex_widget"
+    android:resizeMode="horizontal" android:widgetCategory="home_screen"
+    android:updatePeriodMillis="0" />

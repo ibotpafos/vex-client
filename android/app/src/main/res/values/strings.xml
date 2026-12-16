@@ -1,4 +1,7 @@
 <resources>
+  <string name="vex_control_open">Открыть</string>
+  <string name="vex_control_start">Подключить</string>
+  <string name="vex_control_stop">Отключить</string>
   <string name="app_name">VEX</string>
   <string name="expo_runtime_version">1.0.39</string>
 </resources>

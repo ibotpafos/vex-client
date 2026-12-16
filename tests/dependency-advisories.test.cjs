@@ -21,6 +21,7 @@ test("compatible MCP, parser and HTTP copies include the reviewed patched lines"
     "source-map-js": [1, 2, 2],
     "body-parser": [2, 4, 0],
     "fast-uri": [3, 1, 9],
+    "css-what": [8, 1, 0],
     "undici": [6, 29, 1],
   })) {
     await t.test(name, () => {
@@ -36,9 +37,7 @@ test("compatible MCP, parser and HTTP copies include the reviewed patched lines"
 });
 
 test("external Zod 4 copies use the reviewed patched line", () => {
-  // TODO(stability-zod3-producers): Qualify a maintained CLI/MCP upgrade that
-  // accepts CLI-generated Zod 3 extensions before removing these legacy owners.
-  // expo-mcp 0.3.1 cannot convert those schemas; npm audit must still report them.
+  // The dependency runtime tests exercise both schema generations via the SDK.
   // This package check also cannot attest the legacy zod/v3 code inside Zod 4.
   const entries = Object.entries(lock.packages).filter(([key, entry]) =>
     (key.endsWith("/node_modules/zod") || key === "node_modules/zod") && entry.version?.startsWith("4."));

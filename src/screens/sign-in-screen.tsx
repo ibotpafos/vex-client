@@ -1,3 +1,4 @@
+import * as Application from "expo-application";
 import { defaultMinSize } from '@expo/ui/jetpack-compose/modifiers';
 import { vexTheme } from '@/ui/vex-theme';
 import { useQueryClient } from "@tanstack/react-query";
@@ -273,7 +274,7 @@ export default function SignInScreen() {
   }, [handleCallbackUrl]);
 
   const handleGoogleSignIn = useCallback(async () => {
-    if (Platform.OS !== "android") {
+    if (Platform.OS !== "android" || Application.applicationId !== "com.vexguard.app") {
       await handleWebAuthStart("google");
       return;
     }
@@ -296,7 +297,7 @@ export default function SignInScreen() {
     } catch (error) {
       if (!isGoogleSignInCancelled(error)) {
         playErrorHaptic();
-        setAuthError("Не удалось войти через Google. Проверьте интернет и повторите вход.");
+        setAuthError("Не удалось войти через Google. Нажмите «Войти через сайт» и выберите Google.");
       }
     } finally {
       authSubmitInFlight.current = false;
@@ -317,9 +318,9 @@ export default function SignInScreen() {
       return;
     }
     const normalizedEmail = email.trim();
-    if (!normalizedEmail) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       playWarningHaptic();
-      setAuthError("Введите email.");
+      setAuthError("Укажите почту в формате name@example.com");
       return;
     }
 
@@ -483,7 +484,13 @@ export default function SignInScreen() {
     requestAnimationFrame(() => setEntryStep("email"));
   };
   const android = Platform.OS === "android";
-  const welcome = android ? <AndroidSignInWelcome onContinue={onContinue} /> : null;
+  const welcome = android ? <AndroidSignInWelcome onContinue={onContinue}
+    busy={isAuthBusy} error={entryStep === "welcome" ? authError : null}
+    notice={entryStep === "welcome" ? authNotice : null}
+    onGoogle={supportsWebsiteAuth() ? handleGoogleSignIn : undefined}
+    onWebsite={supportsWebsiteAuth() ? () => { void handleWebAuthStart(); } : undefined}
+    biometric={canUseBiometricAuth ? { label: `Войти по ${biometricAuthLabel}`, press: handleBiometricAuth } : undefined}
+  /> : null;
   if (android && entryStep === "welcome") return welcome;
   const emailContent = (
     <Column spacing={12} style={styles.sheetContent} testID="sign-in-sheet">
@@ -524,7 +531,7 @@ export default function SignInScreen() {
         {authError ? <UniversalText textStyle={styles.error}>{authError}</UniversalText> : null}
         <Button
           disabled={isAuthBusy}
-          label={isAuthBusy ? "Подождите…" : emailOTPChallenge ? "Подтвердить" : "Продолжить"}
+          label={isAuthBusy ? "Подождите…" : emailOTPChallenge ? "Подтвердить" : "Получить код"}
           onPress={() => { void handleAuthSubmit(); }}
           style={sheetButtonStyle} modifiers={sheetButtonModifiers}
         />
@@ -533,17 +540,22 @@ export default function SignInScreen() {
             <UniversalText textStyle={styles.secondaryButtonText}>Отправить новый код</UniversalText>
           </Button>
         ) : null}
-        {canUseBiometricAuth ? (
+        {emailOTPChallenge ? (
+          <Button disabled={isAuthBusy} label="Изменить почту" variant="text"
+            style={sheetButtonStyle} modifiers={sheetButtonModifiers}
+            onPress={() => { handleEmailChange(""); setAuthError(null); setAuthNotice(null); }} />
+        ) : null}
+        {!android && canUseBiometricAuth ? (
           <Button disabled={isAuthBusy} onPress={() => { void handleBiometricAuth(); }} style={sheetButtonStyle} modifiers={sheetButtonModifiers} variant="outlined">
             <UniversalText textStyle={styles.secondaryButtonText}>{`Войти по ${biometricAuthLabel}`}</UniversalText>
           </Button>
         ) : null}
-        {!emailOTPChallenge && supportsWebsiteAuth() ? (
+        {!android && !emailOTPChallenge && supportsWebsiteAuth() ? (
           <Button disabled={isAuthBusy} onPress={handleGoogleSignIn} style={sheetButtonStyle} modifiers={sheetButtonModifiers} variant="outlined">
             <UniversalText textStyle={styles.secondaryButtonText}>Войти через Google</UniversalText>
           </Button>
         ) : null}
-        {!emailOTPChallenge && supportsWebsiteAuth() ? (
+        {!android && !emailOTPChallenge && supportsWebsiteAuth() ? (
           <Button disabled={isAuthBusy} onPress={() => { void handleWebAuthStart(); }} style={sheetButtonStyle} modifiers={sheetButtonModifiers} variant="outlined">
             <UniversalText textStyle={styles.secondaryButtonText}>Войти через сайт</UniversalText>
           </Button>
@@ -562,7 +574,7 @@ export default function SignInScreen() {
       {!android ? <UniversalSignInWelcome onContinue={onContinue} /> : null}
       <SignInBottomSheet
         isPresented={entryStep === "email"}
-        onDismiss={() => setEntryStep("welcome")}
+        onDismiss={() => { setEntryStep("welcome"); setAuthError(null); setAuthNotice(null); if (!emailOTPChallenge) setEmail(""); }}
       >
         {emailContent}
       </SignInBottomSheet>

@@ -88,7 +88,8 @@ export function isSelectableLocation(location: VpnLocation): boolean {
 }
 
 function locationStatusScore(location: VpnLocation): number {
-  return location.status === 'healthy' ? 2 : 1;
+  const status = location.status.trim().toLowerCase();
+  return status === 'healthy' ? 2 : status === 'degraded' ? 0 : 1;
 }
 
 function normalizedLatency(location: VpnLocation): number {

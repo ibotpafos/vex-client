@@ -11,6 +11,53 @@ This repository contains VEX client applications for desktop and mobile. It inte
 - `native-windows/` - active standalone Windows client, with WinUI 3 UI and a privileged VPN service.
 - `android/`, `ios/`, `modules/` - mobile native projects and local Expo native module.
 
+## Android sign-in
+
+Choose Google, email or the website directly on the first screen. If you have
+biometric sign-in set up, you can use it here too. For email, tap «Получить код».
+Use «Изменить почту» to correct the address before entering your code.
+
+The app uses api.vexguard.app for API calls. DNS selects the server.
+If the network changes during sign-in, retry once the connection returns.
+
+VEX Dev and local test variants open Google sign-in in the browser. If Android asks which app
+should finish sign-in, choose VEX Dev for this attempt. In the release app,
+use «Войти через сайт» and select Google if native sign-in fails.
+
+## Android home screen
+
+Tap the star beside a country in «Серверы» to pin it to the top of this
+phone's list. Tap it again to unpin. This does not change automatic selection.
+
+To add the VEX quick control, edit Android Quick Settings and drag VEX into the
+panel, or long-press an empty space on the home screen and choose Widgets → VEX.
+When the app is ready, use «Подключить» or «Отключить» for the current selection.
+Unlock the phone first. If VEX is not running, needs permission or cannot confirm
+the current state, open VEX and use the shield. The control never dismisses a
+leak-protection block.
+
+Automatic selection prefers functioning locations over degraded ones,
+including on reconnect. A degraded location remains available if it is the
+only option. Manual selection still uses the location you choose.
+
+The server row shows the active protocol once connected. Tap a long service
+notice to read it in full. In Settings, tap «Версия» under «О приложении»
+to see build, language, routing and update details.
+
+Open Settings → «Приложения через VPN» to search by app name or package.
+The list loads rows as you scroll. Choose «Все приложения» for all traffic
+or select apps individually. Reconnect for routing changes to take effect.
+
+The power ring pulses briefly while the tunnel changes state. The motion
+respects Android's reduced motion setting. The location panel shows automatic
+protocol selection, and a check marks the selected server or automatic mode.
+
+Tap the central shield to connect or disconnect. Green means the connection
+has been confirmed. Amber indicates a recovery or protection warning. Tap the
+location row to choose a server. The time in milliseconds is the measured
+latency, not a connection timer. VEX checks for fresh tunnel evidence before
+restarting a connection after a network change.
+
 ## Release Model
 
 See [Android update delivery and verification](docs/android-release-migration.md#incremental-downloads)

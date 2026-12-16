@@ -175,6 +175,15 @@ react {
 tasks.matching { task ->
     task.name.startsWith('createBundle') && task.name.endsWith('JsAndAssets')
 }.configureEach { bundleTask ->
+    // Metro only writes current assets. A rename or PNG -> WebP conversion
+    // otherwise leaves the old drawable in this variant's generated output.
+    def generatedResources = bundleTask.resourcesDir
+    bundleTask.doFirst {
+        def directory = generatedResources.get().asFile
+        if (directory.exists() && !directory.deleteDir()) {
+            throw new GradleException("Cannot clear generated React resources: ${directory}")
+        }
+    }
     bundleTask.inputs.files(fileTree(projectRoot) {
         include 'app/**'
         include 'src/**'

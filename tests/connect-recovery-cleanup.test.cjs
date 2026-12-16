@@ -70,12 +70,17 @@ async function run(scenario) {
   };
   const profile = (locationId, fresh) => ({ locationId, config: 'fixture', hotProfileUsed: true, device: { id: 'fixture-device', endpoint: `${locationId}-${fresh ? 'second' : 'first'}.example.test:443` } });
   const isMissing = profileResolution.isProfileResolutionFallbackError;
+  let observationFinished = false;
   const context = {
     Date, Error,
     requireCurrentSession: () => {}, isCurrentSessionOperation: () => true,
     transportPreference: 'amneziawg', routingMode: 'full_tunnel',
     qualifiedLocationRef: { current: null }, qualifiedLocationMaxAgeMs: 5 * 60_000,
-    readBoundedNetworkObservation: async () => null,
+    readBoundedNetworkObservation: async () => {
+      if (scenario.name === 'first_attempt_succeeds') await new Promise(resolve => setImmediate(resolve));
+      observationFinished = true;
+      return null;
+    },
     ...loadPolicy('src/vpn/serverSelection.ts'),
     requireCurrentVlessLocation: () => assert.fail('AWG recovery must not request VLESS'),
     selectedLocationId: 'old-selection', serverSelectionMode: 'auto',
@@ -142,6 +147,9 @@ async function run(scenario) {
   vm.runInNewContext(compiled, context);
   let error;
   try { await vm.runInNewContext('connect()', context); } catch (caught) { error = caught; }
+  if (scenario.name === 'first_attempt_succeeds') {
+    assert.equal(observationFinished, false, 'optional observation held up a fresh connection');
+  }
   assert.equal(recoveryDepth, 0, 'every success/error path releases its recovery scope');
   return { name: scenario.name, nativeCalls, resolveCalls, resolutionLocations, nativeEndpoints, simulatedPlacementWrites, originalFailurePreserved: Boolean(freshFailure && error === freshFailure), disconnects, nativeState, error: error?.message ?? null };
 }

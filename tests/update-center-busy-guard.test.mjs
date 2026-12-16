@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync("src/components/update-center.tsx", "utf8");
+assert.match(source, /await installWithProgress\(update, platform, setApkProgress\)/);
+assert.match(source, /apkProgress \? "Обновляем"/);
+assert.match(source, /if \(otaActionRunningRef\.current\) return;/);
 
 assert.match(
   source,

@@ -13,9 +13,9 @@ fail() {
 }
 
 [ -n "${IOS_DEVELOPMENT_TEAM:-}" ] || fail "Set IOS_DEVELOPMENT_TEAM to a paid Apple Developer Team ID."
-command -v go >/dev/null || fail "The pinned Go 1.26.11 toolchain is required."
-[ "$(go env GOVERSION)" = go1.26.11 ] || fail "Use the qualified Go 1.26.11 toolchain for this iOS candidate."
-export GOTOOLCHAIN=go1.26.11
+command -v go >/dev/null || fail "The pinned Go 1.26.12 toolchain is required."
+[ "$(go env GOVERSION)" = go1.26.12 ] || fail "Use the qualified Go 1.26.12 toolchain for this iOS candidate."
+export GOTOOLCHAIN=go1.26.12
 
 cd "$APP_DIR"
 

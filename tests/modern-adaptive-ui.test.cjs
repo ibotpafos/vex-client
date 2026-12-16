@@ -13,12 +13,12 @@ function fixture({width=360,height=800,fontScale=1,platform='android',insets={to
   const cache = new Map();
   const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
   const react = {...React,useEffect:()=>{},useState:value=>[value,()=>{}],useRef:current=>({current}),useMemo:fn=>fn(),useCallback:fn=>fn};
-  const Stack = Object.assign(({children})=>React.createElement('Stack',null,children),{
+  const Stack = Object.assign(({children,...props})=>React.createElement('Stack',props,children),{
     Screen:'Screen',Protected:({guard,children})=>guard?children:null,
   });
   const ui = Object.fromEntries(['Button','Column','Host','Spacer','Text','ScrollView'].map(name=>[name,`UI${name}`]));
   const native = {Platform:{OS:platform},StyleSheet:{create:value=>value,flatten,hairlineWidth:0.5},
-    useWindowDimensions:()=>({width,height,fontScale,scale:1}),View:'View',Text:'Text',Pressable:'Pressable',ImageBackground:'ImageBackground',ScrollView:'ScrollView',AppState:{}};
+    useWindowDimensions:()=>({width,height,fontScale,scale:1}),View:'View',Text:'Text',Pressable:'Pressable',Image:'Image',ImageBackground:'ImageBackground',ScrollView:'ScrollView',AppState:{}};
   const boundaries = {
     react,'react/jsx-runtime':require('react/jsx-runtime'),'react-native':native,
     expo:{requireNativeModule:name=>{assert.equal(name,'ExpoUI');return {};}},
@@ -67,8 +67,30 @@ function nodes(tree,ancestors=[]) {
   return [{tree,ancestors},...[tree.props?.children].flat(Infinity).flatMap(child=>nodes(child,[...ancestors,tree]))];
 }
 const props = {connectionPhase:'idle',latencyText:'18 мс',selectionMode:'auto',protocolLabel:'AWG',location:{id:'de',countryCode:'DE',city:'Frankfurt'},
-  onPowerPress:()=>{},onSettingsPress:()=>{},onLocationPress:()=>{},powerButtonDisabled:false,pulseProgress:{}};
+  onPowerPress:()=>{},onSettingsPress:()=>{},onLocationPress:()=>{},powerButtonDisabled:false};
 const styleOf=(f,node)=>f.flatten(typeof node.props.style==='function'?node.props.style({pressed:false}):node.props.style);
+
+test('Android launch keeps the dark surface without mounting a temporary Compose host',()=>{
+  const f=fixture({isLoading:true});
+  const entries=nodes(expand(f.load('app/_layout.tsx').default()));
+  assert.equal(entries.some(x=>x.tree.type==='UIHost'),false);
+  assert.ok(entries.some(x=>styleOf(f,x.tree).backgroundColor==='#111416'));
+  const theme=fs.readFileSync(path.join(root,'android/app/src/main/res/values/styles.xml'),'utf8');
+  assert.match(theme,/android:windowBackground">#111416</);
+  const ready=nodes(expand(fixture({isLoading:false,session:null}).load('app/_layout.tsx').default()));
+  const stack=ready.find(x=>x.tree.type==='Stack').tree;
+  assert.equal(stack.props.screenOptions?.contentStyle?.backgroundColor,'#111416');
+});
+
+test('power control reserves both status lines before the tunnel is connected',()=>{
+  const f=fixture();
+  for(const connectionPhase of ['idle','connecting','connected']){
+    const tree=expand(f.load('src/components/location-home-hero.tsx').LocationHomeHero({...props,connectionPhase}));
+    const helper=nodes(tree).find(x=>['VPN выключен','Подключаем VPN','Соединение защищено'].includes(x.tree.props.children?.[0]));
+    const style=styleOf(f,helper.tree);
+    assert.equal(style.minHeight,2*style.lineHeight);
+  }
+});
 
 test('Android native orientation/back settings agree with real Expo config and retain service/auth boundaries',async()=>{
   const f=fixture();const config=f.load('app.config.ts').default({config:{}});
@@ -106,6 +128,22 @@ for(const width of [280,320,800])test(`VexScreen respects horizontal safe bounds
   const style=styleOf(f,shell);assert.ok(style.width<=width-insets.left-insets.right);assert.ok(style.width>=0&&style.width<=430);
 });
 for(const dims of [{width:320,height:640,fontScale:2},{width:800,height:360,fontScale:2},{width:360,height:800,fontScale:1}]){
+ test(`Android welcome renders without Compose before Continue at ${dims.width}dp`,()=>{
+  const f=fixture(dims);let continued=0;
+  const tree=expand(f.load('src/components/universal-sign-in-welcome.tsx').AndroidSignInWelcome({onContinue:()=>continued++}));
+  const entries=nodes(tree);
+  assert.equal(entries.some(x=>x.tree.type==='UIHost'||x.tree.type==='UIButton'),false);
+  const logo=entries.find(x=>x.tree.type==='Image').tree;
+  assert.equal(logo.props.accessible,false);
+  assert.ok(styleOf(f,logo).height <= (dims.height < 500 ? 64 : 112));
+  assert.equal(entries.filter(x=>x.tree.props.accessibilityRole==='header').length,1);
+  const entry=entries.find(x=>x.tree.props.accessibilityRole==='button');
+  assert.ok(entry.ancestors.some(x=>x.type==='ScrollView'));
+  const style=styleOf(f,entry.tree);
+  assert.ok(style.minHeight>=48 && !style.height);
+  assert.ok(style.maxWidth<=480);
+  entry.tree.props.onPress();assert.equal(continued,1);
+ });
  test(`welcome CTA grows and scrolls instead of fixing native text height (${dims.width}x${dims.height}, font${dims.fontScale})`,()=>{
   const f=fixture(dims);let continued=0;const tree=expand(f.load('src/components/universal-sign-in-welcome.tsx').UniversalSignInWelcome({onContinue:()=>continued++}));
   const entry=nodes(tree).find(x=>x.tree.type==='UIButton');assert.ok(entry.ancestors.some(x=>x.type==='UIScrollView'));

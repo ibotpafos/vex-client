@@ -3,7 +3,7 @@ import * as Application from 'expo-application';
 import { Button, Column, Host, List, ListItem, Spacer, Text as UniversalText } from '@expo/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, Modal, Platform, StyleSheet } from 'react-native';
-import { installManualUpdate } from '@/api/manualUpdateInstall';
+import { installWithProgress } from './install-with-progress';
 import { requiresNativeUpdate } from '@/api/updatePreflight';
 import { validateManualUpdatePayload, type AppUpdateCheckResult } from '@/api/vexApi';
 import { useMobileAppUpdateQuery } from '@/components/mobile-app-update-query';
@@ -37,6 +37,7 @@ export function AndroidUpdateOverlay() {
 }
 
 function AndroidUpdateOverlayContent() {
+  const [progress, setProgress] = useState<string | null>(null);
   const installGate = useRef(createAndroidUpdateInstallGate()).current;
   const updateQuery = useMobileAppUpdateQuery('android', androidBuild);
   const update = updateQuery.data ?? null;
@@ -107,7 +108,7 @@ function AndroidUpdateOverlayContent() {
         }
         setDownloadState({ status: 'installing', build });
         await SecureStore.setItemAsync(pendingAndroidInstallKey, JSON.stringify({ build, resumeAttempted }));
-        const result = await installManualUpdate(update, 'android');
+        const result = await installWithProgress(update, 'android', setProgress);
         if (result.status === 'install_permission_required') {
           setDownloadState({ status: 'permission_required', build: update.latestBuild });
           return;
@@ -213,7 +214,7 @@ function AndroidUpdateOverlayContent() {
         ? 'Не удалось подготовить обновление. Проверьте подключение и попробуйте позже.'
         : signingMigration
           ? 'Скачайте и установите APK с сайта. Войдите, затем удалите старый VEX.'
-          : 'VEX скачивает и проверяет APK. Дождитесь открытия установщика Android.';
+          : progress ?? 'VEX скачивает и проверяет APK. Дождитесь открытия установщика Android.';
 
   const primaryLabel = isReady
     ? signingMigration

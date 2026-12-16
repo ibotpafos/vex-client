@@ -1,6 +1,6 @@
 import { Redirect, Stack } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import type { VpnLocation } from '@/api/vexApi';
 import { LocationHomeHero } from '@/components/location-home-hero';
@@ -20,7 +20,6 @@ export default function DesignPreviewScreen() {
   const [location, setLocation] = useState(previewLocations[3]);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [selectionMode, setSelectionMode] = useState<'auto' | 'manual'>('auto');
-  const pulseProgress = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (connectionPhase !== 'connecting') return;
@@ -44,7 +43,6 @@ export default function DesignPreviewScreen() {
           onPowerPress={() => setConnectionPhase((phase) => phase === 'connected' ? 'idle' : 'connecting')}
           onSettingsPress={() => undefined}
           powerButtonDisabled={false}
-          pulseProgress={pulseProgress}
           selectionMode={selectionMode}
         />
         <ServerPickerModal

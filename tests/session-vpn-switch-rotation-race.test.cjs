@@ -13,9 +13,13 @@ const rotation = policy('src/vpn/devicePskRotation.ts', { './profileNumbers': po
 const file = 'src/vpn/useVpnConnection.ts';
 const source = fs.readFileSync(path.join(repo, file), 'utf8');
 const root = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-let switchCallback, rotationEffect;
+let switchCallback, rotationEffect, catalogInterval;
 const leaseCallbacks = {};
 function visit(node) {
+  if (ts.isCallExpression(node) && node.expression.getText(root) === 'useEffect'
+      && node.arguments[0].getText(root).includes("refreshLocations('interval')")) {
+    catalogInterval = node.arguments[0].getText(root);
+  }
   if (ts.isVariableDeclaration(node) && ['releaseVpnOperation', 'acquireVpnOperation'].includes(node.name.getText(root))) {
     leaseCallbacks[node.name.getText(root)] = node.initializer.arguments[0].getText(root);
   }
@@ -29,6 +33,21 @@ function visit(node) {
   ts.forEachChild(node, visit);
 }
 visit(root);
+test('Android catalog polling stops in background and resumes once without extra startup', () => {
+  const calls = [];
+  const timers = new Set();
+  for (const isAppActive of [false, true, false]) {
+    const cleanup = bind(catalogInterval, {
+      Platform: { OS: 'android' }, accessToken: 'test', hasVpnAccess: true, isAppActive,
+      refreshLocations: async reason => calls.push(reason), locationRefreshMs: 60000,
+      setInterval(fn) { timers.add(fn); return fn; }, clearInterval(fn) { timers.delete(fn); },
+    })();
+    assert.equal(timers.size, Number(isAppActive));
+    for (const timer of timers) timer();
+    cleanup?.();
+  }
+  assert.deepEqual(calls, ['interval']);
+});
 assert.ok(switchCallback); assert.ok(rotationEffect);
 function bind(callback, context) {
   const compile = (expression, scope) => {

@@ -45,7 +45,7 @@ function render(overrides = {}) {
     connectionPhase: 'idle', latencyText: '18 мс', selectionMode: 'auto', protocolLabel: 'AWG',
     location: { id: 'de', countryCode: 'DE', city: 'Frankfurt', flagEmoji: '🇩🇪' },
     onPowerPress() {}, onLocationPress() {}, onSettingsPress() {}, powerButtonDisabled: false,
-    pulseProgress: { interpolate: () => 1 }, ...overrides,
+    ...overrides,
   });
 }
 

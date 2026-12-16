@@ -15,7 +15,7 @@ assert.ok(protectionCallback, 'Use the actual parent recovery teardown callback'
 
 for(const stage of ['catalog','callbacks','profile','background','new-intent','new-account','new-location','failed-target','persist-rejected','anti-leak-off']) {
   test(`a native failover cannot lose its owner during ${stage}`,async()=>{
-    let cursor=0,deps,cleanup,interval,generation=0,accountCurrent=true,release;
+    let cursor=0,deps,cleanup,generation=0,accountCurrent=true,release;
     const slots=[],ui=[],persist=[],cache=[],telemetry=[],operation={current:false};
     const nativeGate=new Promise(r=>release=r);
     let nativeLocation='nl';
@@ -23,7 +23,7 @@ for(const stage of ['catalog','callbacks','profile','background','new-intent','n
     const stubs={useRef:v=>{const i=cursor++;return slots[i]??(slots[i]={current:v});},
       useCallback:(fn,ds)=>{const i=cursor++;if(!slots[i]||!equal(slots[i].deps,ds))slots[i]={value:fn,deps:ds};return slots[i].value;},
       useEffect:(fn,ds)=>{if(!equal(deps,ds)){cleanup?.();deps=ds;cleanup=fn();}},
-      setInterval:fn=>{interval=fn;return 0;},clearInterval:()=>{},Platform:{OS:'android'},errorMessage:String,
+      setInterval:()=>0,clearInterval:()=>{},Platform:{OS:'android'},errorMessage:String,
       SessionOperationSupersededError,recoverVpnConnection,
       dynamicRouteRuntime:{recordActiveFailure:()=>null},routeTransport:()=>'',vpnTransportTelemetry:()=>({}),
       assessNativeTunnelHealth:()=>({healthy:false,reasons:['stale']}),assessVpnAutopilotIssue:()=>({sample:{}}),

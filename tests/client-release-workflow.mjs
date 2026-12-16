@@ -33,9 +33,10 @@ function check(workflow) {
   assert.equal(androidTests['continue-on-error'], undefined);
   assert.equal(androidTests.permissions, undefined);
   assert.doesNotMatch(JSON.stringify(androidTests), /secrets\.|keystore|signing|upload-artifact/i);
-  assert.deepEqual(androidTests.steps.slice(0, -1), signedAndroid.steps.filter(s =>
+  assert.deepEqual(androidTests.steps.slice(0, -2), signedAndroid.steps.filter(s =>
     s.uses?.startsWith('actions/checkout@') || s.uses?.startsWith('actions/setup-')
     || s.run === 'npm ci' || ['Install locked Android SDK', 'Reserve disk space for Android native compilation'].includes(s.name)));
+  assert.deepEqual(androidTests.steps.at(-2), { run: 'npm run android:bootstrap' });
   assert.equal(androidTests.steps.at(-1).run, 'cd android && ./gradlew :app:testDebugUnitTest --no-daemon');
   assert.equal(androidTests.steps.at(-1)['continue-on-error'], undefined);
   assert.ok(!signedAndroid.steps.some(s => s.run?.includes(':app:testDebugUnitTest')));

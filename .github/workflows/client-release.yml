@@ -227,6 +227,7 @@ jobs:
       - *install_android_dependencies
       - *install_locked_android_sdk
       - *reserve_android_disk
+      - run: npm run android:bootstrap
       - name: Run Android native unit suites
         run: cd android && ./gradlew :app:testDebugUnitTest --no-daemon
   macos:

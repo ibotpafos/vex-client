@@ -56,8 +56,11 @@ internal object ApkTransfer {
         last.length += n
       } else result.add(Block(entry.offset, from.offset, n))
     }
-    return result.filter { it.length >= 512 * 1024 && it.start < size - TAIL }
-      .sortedByDescending { it.length }.take(6).sortedBy { it.start }
+    // Rank only bytes before the suffix already in memory. Bound the number
+    // of gaps so fragmented APKs don't turn into thousands of HTTP requests.
+    for (block in result) block.length = minOf(block.length, size - TAIL - block.start)
+    return result.filter { it.length >= 128 * 1024 }
+      .sortedByDescending { it.length }.take(12).sortedBy { it.start }
   }
 
   private fun request(url: URL, range: String?, read: (HttpURLConnection) -> Unit) {

@@ -17,9 +17,16 @@ import org.junit.Test
 class ApkTransferTest {
   private fun apk(file: File, version: Int) {
     ZipOutputStream(file.outputStream()).use { zip ->
-      for (i in 0..2) {
+      // Eight reusable ZIP records separated by changed metadata.
+      for (i in 0..16) {
         zip.putNextEntry(ZipEntry("entry$i").apply { time = 1700000000000 })
-        zip.write(kotlin.random.Random(if (i == 1) 7 else version).nextBytes(if (i == 1) 3000000 else 300000))
+        val size = when {
+          i == 1 -> 3000000
+          i % 2 == 1 -> 200000
+          i == 0 || i == 16 -> 300000
+          else -> 1024
+        }
+        zip.write(kotlin.random.Random(if (i % 2 == 1) i else version).nextBytes(size))
         zip.closeEntry()
       }
     }
@@ -130,6 +137,7 @@ class ApkTransferTest {
       val deltaBytes = sent.get()
       println("Range bytes=$deltaBytes full=$sizeBytes")
       assertTrue(deltaBytes < sizeBytes * 0.8)
+      if (samples == null) assertTrue("Unchanged records were fetched: $deltaBytes", deltaBytes < 650000)
       sent.set(0)
       download()
       assertEquals(0L, sent.get())

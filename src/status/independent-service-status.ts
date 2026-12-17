@@ -113,7 +113,10 @@ export function createIndependentStatusStore(load: () => Promise<unknown>, lifec
     }).finally(() => {
       pending = null;
       listeners.forEach((listener) => listener());
-      if (listeners.size) stopTimer = lifecycle.schedule(() => { void refresh(); }, serviceStatusRefreshMs);
+      const nextRefreshMs = !snapshot.unavailable && snapshot.report?.status === 'operational'
+        ? 45_000
+        : serviceStatusRefreshMs;
+      if (listeners.size) stopTimer = lifecycle.schedule(() => { void refresh(); }, nextRefreshMs);
     });
     return pending;
   };

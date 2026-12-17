@@ -306,7 +306,7 @@ class VlessVpnService : VpnService() {
             return@launch
           }
         }
-        delay(if (okay) 10_000 else 2_000)
+        delay(if (okay) 20_000 else if (failures == 1) 400 else 1_500)
       }
     }
   }

@@ -106,7 +106,7 @@
     "test:ios-tunnel-transitions": "bash scripts/test_ios_tunnel_transitions.sh",
     "test:awg-upstream": "node tests/amneziawg-upstream-contract.mjs",
     "lint": "eslint .",
-    "check": "npm run test:unit && npm run test:awg-upstream && npm run typecheck && npm run lint && npm run test:client-ci && npm run test:client-release",
+    "check": "VEX_UNIT_WORKERS=4 npm run test:unit:all && npm run test:awg-upstream && npm run typecheck && npm run lint && npm run test:client-ci && npm run test:client-release",
     "ios:signing-preflight": "bash scripts/ios_signing_preflight.sh",
     "ios:device-build": "bash scripts/ios_device_build.sh",
     "versions:sync": "node scripts/sync_versions.mjs",

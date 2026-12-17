@@ -104,27 +104,17 @@ internal class VlessVpnController(context: Context) {
     prefs.edit().putString("active_engine", "vless").putBoolean("vless_wanted", true)
       .putBoolean("vless_hold_capture", antiLeak)
       .putBoolean("vless_antileak", antiLeak).putStringSet("vless_packages", if (selectedOnly) packages.toSet() else emptySet()).commit()
-    val connectBundle = Bundle().apply {
-      putString(VlessVpnIpc.CONFIG, config)
-      putString(VlessVpnIpc.INTENT, attempt)
-      putString(VlessVpnIpc.ROUTING, routing)
-      putBoolean(VlessVpnIpc.ANTILEAK, antiLeak)
-      putBoolean(VlessVpnIpc.SELECTED_ONLY, selectedOnly)
-      putStringArrayList(VlessVpnIpc.PACKAGES, ArrayList(packages))
-    }
     replacingWorker = true
     val response = try {
-      val reuseWarmWorker = endpoint != null
-      if (!reuseWarmWorker) {
-        retireWorker(attempt, antiLeak, packages)
-      }
-      try {
-        request(VlessVpnIpc.CONNECT, Bundle(connectBundle), start = true)
-      } catch (firstError: Throwable) {
-        if (!reuseWarmWorker) throw firstError
-        retireWorker(attempt, antiLeak, packages)
-        request(VlessVpnIpc.CONNECT, Bundle(connectBundle), start = true)
-      }
+      retireWorker(attempt, antiLeak, packages)
+      request(VlessVpnIpc.CONNECT, Bundle().apply {
+        putString(VlessVpnIpc.CONFIG, config)
+        putString(VlessVpnIpc.INTENT, attempt)
+        putString(VlessVpnIpc.ROUTING, routing)
+        putBoolean(VlessVpnIpc.ANTILEAK, antiLeak)
+        putBoolean(VlessVpnIpc.SELECTED_ONLY, selectedOnly)
+        putStringArrayList(VlessVpnIpc.PACKAGES, ArrayList(packages))
+      }, start = true)
     } finally { replacingWorker = false }
     prefs.edit().putString("vless_connection", response.optString("connectionId")).commit()
     return authoritativeStatus(response)

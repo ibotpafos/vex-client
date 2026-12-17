@@ -153,6 +153,16 @@ internal class VlessVpnController(context: Context) {
 
   private suspend fun retireWorker(attempt: String, antiLeak: Boolean, packages: List<String>) {
     check(intentJournal.isCurrent(attempt)) { "VLESS operation was superseded." }
+    val manager = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    fun workers() = manager.runningAppProcesses.orEmpty().filter {
+      it.uid == android.os.Process.myUid() && it.processName == app.packageName + VlessVpnProcess.SUFFIX
+    }
+    val doomedPids = workers().map { it.pid }.toSet()
+    if (doomedPids.isEmpty()) {
+      // Cold connect: no existing :vless process to retire, skip unnecessary blocker handoff.
+      withContext(Dispatchers.Main.immediate) { detach() }
+      return
+    }
     // The new journal attempt has already retired the old worker's authority.
     // An owned blocker carries capture across process retirement; establish()
     // cannot reclaim another app's VPN and no prepare() call occurs here.
@@ -161,17 +171,15 @@ internal class VlessVpnController(context: Context) {
       throw IllegalStateException("VLESS handover protection is unavailable.")
     }
     check(intentJournal.isCurrent(attempt)) { "VLESS operation was superseded." }
-    val manager = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    fun workers() = manager.runningAppProcesses.orEmpty().filter {
-      it.uid == android.os.Process.myUid() && it.processName == app.packageName + VlessVpnProcess.SUFFIX
-    }
     withContext(Dispatchers.Main.immediate) {
       detach()
       app.stopService(Intent().setComponent(ComponentName(app.packageName, VlessVpnIpc.SERVICE)))
-      workers().forEach { android.os.Process.killProcess(it.pid) }
+      doomedPids.forEach { android.os.Process.killProcess(it) }
     }
-    // Never bind a successor until every old system callback recipient is dead.
-    withTimeout(5_000L) { while (workers().isNotEmpty()) delay(50) }
+    // Never bind a successor until every killed worker process is dead.
+    // ActivityManager may immediately respawn a fresh :vless process for a killed FGS,
+    // so wait only on the doomed PIDs rather than an empty process list.
+    withTimeout(5_000L) { while (workers().any { it.pid in doomedPids }) delay(50) }
     check(intentJournal.isCurrent(attempt)) { "VLESS operation was superseded." }
   }
 

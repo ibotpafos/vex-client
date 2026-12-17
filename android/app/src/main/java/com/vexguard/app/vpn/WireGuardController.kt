@@ -324,11 +324,11 @@ class WireGuardController(context: Context) {
   }
 
   private fun measureUnderlyingIcmpLatency(network: Network, host: String): Double? {
-    // Os.setsockoptTimeval / StructTimeval.fromMillis require API 29. Older
-    // releases previously failed implicitly inside the try below and returned
-    // null; keep that exact behavior but make it explicit for lint clarity.
+    // Os.setsockoptTimeval / StructTimeval.fromMillis require API 29. Fall back
+    // to a bounded TCP/443 handshake probe on the underlying network for older
+    // Android releases (and whenever ICMP is filtered).
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-      return null
+      return measureUnderlyingTcpLatency(network, host)
     }
     var fileDescriptor: FileDescriptor? = null
     try {
@@ -353,17 +353,30 @@ class WireGuardController(context: Context) {
       val response = ByteArray(128)
       val responseSize = Os.read(fileDescriptor, response, 0, response.size)
       if (!isMatchingIcmpEchoReply(response, responseSize, sequence)) {
-        return null
+        return measureUnderlyingTcpLatency(network, host)
       }
       return (SystemClock.elapsedRealtimeNanos() - startedAt) / 1_000_000.0
     } catch (error: Throwable) {
       Log.w(TAG, "Underlying endpoint latency probe failed for host=$host network=$network", error)
-      return null
+      return measureUnderlyingTcpLatency(network, host)
     } finally {
       try {
         fileDescriptor?.let(Os::close)
       } catch (_: Throwable) {
       }
+    }
+  }
+
+  private fun measureUnderlyingTcpLatency(network: Network, host: String): Double? {
+    return try {
+      val address = network.getAllByName(host).firstOrNull { it is Inet4Address } ?: return null
+      network.socketFactory.createSocket().use { socket ->
+        val startedAt = SystemClock.elapsedRealtimeNanos()
+        socket.connect(java.net.InetSocketAddress(address, 443), 1_500)
+        (SystemClock.elapsedRealtimeNanos() - startedAt) / 1_000_000.0
+      }
+    } catch (_: Throwable) {
+      null
     }
   }
 

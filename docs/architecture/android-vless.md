@@ -13,7 +13,8 @@ pinned to `v26.10.31` / source `7fe8528063e54343af8ba9a37431afc56000de21`.
 The upstream Android ZIP is pinned by SHA-256
 `fb99f04acf379cc2957c1e1d0ce2b3c0005d3f49974a44c09a11242a0562c1ca`.
 The wrapper is MIT licensed and Xray-core is MPL-2.0; retain upstream notices.
-The official Xray TUN inbound consumes an Android VPN file descriptor.
+The official Xray TUN inbound consumes an Android VPN file descriptor (`MTU = 1500`).
+Fast server switching tracks retired `:vless` PIDs via `doomedPids` to avoid 5-second FGS respawn hangs, skips leak-blocker handoff on cold connect, uses `400ms / 20s` health probing, and falls back to TCP/443 latency measurement on Android <10.
 
 libXray and the existing AWG backend embed independently built Go runtimes.
 They must run in different OS processes. The VLESS VPN service runs in

@@ -1,6 +1,7 @@
 import type { VpnStatus } from '@/native/vexVpn';
 
 type HandshakeVerificationOptions = {
+  cachedPeer?: boolean;
   transport?: 'amneziawg' | 'vless';
   expectedConnectionId?: string;
   previousConnectionId?: string;
@@ -51,7 +52,8 @@ export async function waitForVerifiedVpnConnection(
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new Error('VPN handshake timeout must be positive.');
   }
-  const deadline = now() + timeoutMs;
+  const startedAt = now();
+  const deadline = startedAt + timeoutMs;
   const remaining = () => {
     const budget = deadline - now();
     if (budget <= 0) throw new Error(timeoutMessage);
@@ -76,6 +78,14 @@ export async function waitForVerifiedVpnConnection(
     }
     if (isHandshakeVerifiedForAttempt(latestStatus, proofOptions)) {
       return latestStatus;
+    }
+    // Let WireGuard retry once (~5s) before abandoning a silent cached peer.
+    // Never shorten DNS/TLS verification once the peer has responded.
+    if (options.cachedPeer && options.requireDataPlane && options.transport !== 'vless'
+      && latestStatus.dataPlaneGeneration === options.expectedDataPlaneGeneration
+      && latestStatus.verificationReason === 'handshake_pending'
+      && latestStatus.latestHandshakeEpochMillis === 0 && now() - startedAt >= 6500) {
+      throw new Error(timeoutMessage);
     }
   }
 

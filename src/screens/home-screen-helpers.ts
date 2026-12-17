@@ -6,7 +6,7 @@ import { errorMessage } from '@/utils/error';
 import { isSelectableLocation, locationDisplayName, selectableVpnLocations } from '@/vpn/serverSelection';
 
 export const animationKickDelayMs = 80;
-export const activeDeviceRefreshMs = 30_000;
+export const activeDeviceRefreshMs = 60_000;
 export const nativeStatusPollMs = 2_500;
 export const connectedNativeStatusPollMs = 5_000;
 export const nativeHealthPollMs = 30_000;

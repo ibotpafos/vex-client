@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -17,23 +18,31 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
             "pull_request:",
             "push:",
             "workflow_dispatch:",
-            "actions/setup-java@v4",
+            "actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961",
             "java-version: \"17\"",
-            "npm run android:bootstrap",
-            ":app:testDebugUnitTest",
-            "VpnNetworkRecoveryTest",
+            "npm run android:build:debug:fast -- :app:testDebugUnitTest",
             "swift build --package-path macos-native --target VEXNativeMac",
-            "--filter NativeParityModelTests",
-            "--filter VEXSessionStoreTests",
-            "--filter SparkleUpdateTests",
-            "--filter VEXPrivilegedHelperCoreTests/testPFEndpointRulesUseValidatedAddressFamilyAndPort",
-            "/Applications/Xcode_26.3.app/Contents/Developer",
+            "run: swift test --package-path macos-native\n",
+            "/Applications/Xcode_26.6.app/Contents/Developer",
+            "npm run check",
+        ):
+            self.assertIn(required, workflow)
+        scripts = json.loads((ROOT / "package.json").read_text())["scripts"]
+        self.assertIn("scripts/android_debug_build.sh", scripts["android:build:debug:fast"])
+        self.assertIn("android_build_prepare.sh", (ROOT / "scripts/android_debug_build.sh").read_text())
+        self.assertIn("bootstrap_amneziawg_android.sh", (ROOT / "scripts/android_build_prepare.sh").read_text())
+        self.assertTrue((ROOT / "android/app/src/test/java/com/vexguard/app/vpn/VpnNetworkRecoveryTest.kt").is_file())
+        for suite in ("NativeParityModelTests", "VEXSessionStoreTests", "SparkleUpdateTests"):
+            self.assertTrue((ROOT / "macos-native/Tests/VEXNativeMacTests" / f"{suite}.swift").is_file())
+        helper = ROOT / "macos-native/Tests/VEXPrivilegedHelperTests/VEXPrivilegedHelperCoreTests.swift"
+        self.assertIn("testPFEndpointRulesUseValidatedAddressFamilyAndPort", helper.read_text())
+        for required in (
             "npm run test:unit",
             "npm run typecheck",
             "npm run lint",
             "npm run test:awg-upstream",
         ):
-            self.assertIn(required, workflow)
+            self.assertIn(required, scripts["check"])
 
     def test_windows_workflow_job_conditions_do_not_reference_secrets(self) -> None:
         workflow = (WORKFLOWS / "native-windows-ci.yml").read_text()
@@ -88,7 +97,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
             "SHA-1 hash:",
             "security delete-keychain",
             "if: always()",
-            "actions/upload-artifact@v4",
+            "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
         ):
             self.assertIn(required, workflow)
 
@@ -123,6 +132,9 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
             scripts.mkdir(parents=True)
             pkg_dir.mkdir(parents=True)
             shutil.copy2(ROOT / "scripts" / "build_native_macos_internal_release.sh", scripts)
+            (scripts / "test_macos_packaged_resources.py").write_text(
+                "from pathlib import Path\nPath('resources-checked').touch()\n"
+            )
             for name in (
                 "build_native_macos_app.sh",
                 "build_native_macos_pkg.sh",
@@ -161,6 +173,7 @@ class ReleaseWorkflowPolicyTest(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
+            self.assertTrue((checkout / "resources-checked").is_file())
             self.assertEqual(capture.read_text(), "1|0|self-signed|self-signed\n")
 
     def test_local_release_cache_keeps_mutable_sources_worktree_local(self) -> None:

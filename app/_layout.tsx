@@ -14,6 +14,7 @@ import {
   AppState,
   Platform,
   StyleSheet,
+  Text,
   View,
   type AppStateStatus,
 } from "react-native";
@@ -181,8 +182,13 @@ function RootNavigator() {
       {Platform.OS !== "android" ? <StatusBar style="light" /> : null}
       <OtaUpdateProvider>
         <View style={styles.root}>
-          <Stack>
+          <Stack
+            screenOptions={
+              Platform.OS === "android" ? { contentStyle: styles.androidSurface } : undefined
+            }
+          >
             <Stack.Screen name="index" options={{ headerShown: false }} />
+            <Stack.Screen name="open" options={{ headerShown: false }} />
             <Stack.Screen
               name="auth/callback"
               options={{ headerShown: false }}
@@ -210,6 +216,13 @@ function RootNavigator() {
 }
 
 function BootScreen() {
+  if (Platform.OS === "android") {
+    return (
+      <View style={styles.androidBoot}>
+        <Text style={styles.bootTitle}>VEX</Text>
+      </View>
+    );
+  }
   return (
     <Host
       colorScheme="dark"
@@ -251,8 +264,18 @@ function DeferredStartupOverlays() {
 }
 
 const styles = StyleSheet.create({
+  androidBoot: {
+    flex: 1,
+    backgroundColor: "#111416",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   root: {
     flex: 1,
+    backgroundColor: Platform.OS === "android" ? "#111416" : undefined,
+  },
+  androidSurface: {
+    backgroundColor: "#111416",
   },
   host: {
     flex: 1,

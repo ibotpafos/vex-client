@@ -15,7 +15,6 @@ import {
 import { sessionLoadFailureDiagnosticsSnapshot } from '../src/auth/sessionDiagnostics';
 import { isCurrentSessionMutation } from '../src/auth/sessionMutationGuard';
 import { loadSessionWithRetry, loadWithRetry } from '../src/auth/sessionLoadRetry';
-import { vpnConnectionAnimationsEnabled } from '../src/vpn/vpnAnimationPolicy';
 import { formatQuotaBytes, formatQuotaUsage, hasQuotaLimit, quotaHeadline, quotaProgress, quotaRemainingBytes } from '../src/components/traffic-quota-presentation';
 import { createHash } from 'node:crypto';
 import realSourceLoader from './helpers/real-source-loader.cjs';
@@ -674,12 +673,6 @@ assertEqual(
   assertEqual(devicePushTokenPath, '/v1/vpn/push-token');
   assertDeepEqual(fcmPushRegistration(' native-fcm-token '), { provider: 'fcm', token: 'native-fcm-token' });
   assertEqual(fcmPushRegistration('  '), null);
-}
-
-{
-  assertEqual(vpnConnectionAnimationsEnabled('android'), false);
-  assertEqual(vpnConnectionAnimationsEnabled('ios'), true);
-  assertEqual(vpnConnectionAnimationsEnabled('web'), true);
 }
 
 {
@@ -1445,7 +1438,8 @@ function runVpnConnectTimingSourceContractTests(): void {
     true,
   );
   assertEqual(
-    /const firstAttemptTimeoutMs = isUnverifiedProfileSource\(profile\)\s*\?\s*cachedConnectAttemptTimeoutMs\s*:\s*connectAttemptTimeoutMs;/.test(source),
+    /const cachedPeer = isUnverifiedProfileSource\(profile\);\s*const firstAttemptTimeoutMs = cachedPeer\s*\?\s*cachedConnectAttemptTimeoutMs\s*:\s*connectAttemptTimeoutMs;/.test(source)
+      && source.includes('cachedPeer: cachedPeer && attemptIndex === 0'),
     true,
   );
   assertEqual(

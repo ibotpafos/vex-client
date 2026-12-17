@@ -9,12 +9,13 @@ function load(file) {
   const absolute = path.join(root, file);
   const module = { exports: {} };
   const native = {
-    Animated: { View: 'AnimatedView' }, ImageBackground: 'ImageBackground', Platform: { OS: 'android' },
+    useAnimatedValue:value=>({value,interpolate:config=>config}),
+    Animated: { View: 'AnimatedView' }, Image: 'Image', Platform: { OS: 'android' },
     StyleSheet: { create: styles => styles, hairlineWidth: 0.5 },
     Text: 'Text', View: 'View', Pressable: 'Pressable', useWindowDimensions: () => ({ width: 360 }),
   };
   const boundaries = {
-    'react-native': native, react: require('react'), 'react/jsx-runtime': require('react/jsx-runtime'),
+    'react-native': native, react: {...require('react'), useEffect:()=>{},useState:value=>[value,()=>{}]}, 'react/jsx-runtime': require('react/jsx-runtime'),
     'lucide-react-native': Object.fromEntries(['ChevronRight', 'MapPin', 'Globe', 'Power', 'Settings', 'Shield'].map(name => [name, name])),
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 0 }), SafeAreaView: 'SafeAreaView' },
     '@/components/vex-wordmark': { VexWordmark: 'VexWordmark' },
@@ -25,7 +26,10 @@ function load(file) {
   }).outputText;
   new Function('require', 'module', 'exports', compiled)(id => {
     if (Object.hasOwn(boundaries, id)) return boundaries[id];
-    if (id.endsWith('.png')) return 'fixture-city-image';
+    if (id.endsWith('.webp')) {
+      assert.ok(fs.existsSync(path.resolve(path.dirname(absolute), id)));
+      return 'fixture-city-image';
+    }
     const next = id.startsWith('@/') ? path.join(root, 'src', id.slice(2))
       : id.startsWith('.') ? path.resolve(path.dirname(absolute), id) : null;
     assert.ok(next, `Unexpected dependency ${id}`);
@@ -45,7 +49,7 @@ function render(overrides = {}) {
     connectionPhase: 'idle', latencyText: '18 мс', selectionMode: 'auto', protocolLabel: 'AWG',
     location: { id: 'de', countryCode: 'DE', city: 'Frankfurt', flagEmoji: '🇩🇪' },
     onPowerPress() {}, onLocationPress() {}, onSettingsPress() {}, powerButtonDisabled: false,
-    pulseProgress: { interpolate: () => 1 }, ...overrides,
+    ...overrides,
   });
 }
 
@@ -76,7 +80,7 @@ test('server country and measured latency survive replacement of emoji decoratio
   const tree = render();
   const text = nodes(tree).filter(node => node.type === 'Text').map(node => node.props.children).flat().join(' ');
   assert.match(text, /Германия/);
-  assert.match(text, /18 мс/);
+  assert.match(text, /18\u00a0мс/);
   assert.doesNotMatch(text, /🇩🇪|🌐/u);
 });
 
@@ -166,8 +170,19 @@ test('isolated native settings switches inherit the VEX accent and keep toggle s
   const theme = load('src/ui/vex-theme.ts').vexTheme;
   const toggle = () => {};
   const props = { accessibilityLabel: 'fixture switch', disabled: true, onValueChange: toggle, testID: 'fixture-switch', value: true };
-  const tree = new Function('React', 'Host', 'ExpoSwitch', 'styles', 'vexTheme', 'props',
-    compiled + '; return SettingsNativeSwitch(props);')(require('react'), 'Host', 'ExpoSwitch', {}, theme, props);
+  const renderSwitch = (OS, value) => new Function('React', 'Host', 'ExpoSwitch', 'styles', 'vexTheme', 'props', 'Platform', 'Switch',
+    compiled + '; return SettingsNativeSwitch(props);')(require('react'), 'Host', 'ExpoSwitch', {}, theme, value, {OS}, 'Switch');
+  for (const disabled of [true,false]) {
+    const android = renderSwitch('android',{...props,disabled});
+    assert.equal(android.type,'Switch');
+    assert.equal(android.props.trackColor.true,theme.colors.accent);
+    assert.equal(android.props.onValueChange,toggle);
+    assert.equal(android.props.disabled,disabled);
+    assert.equal(android.props.value,true);
+    assert.equal(android.props.accessibilityLabel,props.accessibilityLabel);
+    assert.equal(android.props.testID,props.testID);
+  }
+  const tree = renderSwitch('ios',props);
   assert.equal(tree.props.seedColor, '#43D9E7');
   assert.deepEqual(tree.props.accessibilityState, { checked: true, disabled: true });
   assert.equal(tree.props.children.props.onValueChange, toggle);

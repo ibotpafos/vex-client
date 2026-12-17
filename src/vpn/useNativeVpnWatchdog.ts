@@ -57,6 +57,7 @@ type NativeVpnWatchdogInput = {
   rotateProfile?: RecoverVpnConnectionInput['rotateProfile'];
   serverSelectionMode?: string;
   sessionAccessToken?: string;
+  sessionUserId?: string;
   setCachedProfile: RecoverVpnConnectionInput['setCachedProfile'];
   staleHandshakeSeconds: number;
   submitDiagnostics: (
@@ -199,6 +200,12 @@ export function useNativeVpnWatchdog(input: NativeVpnWatchdogInput): NativeVpnWa
         });
         backendHealthFailuresRef.current = health.healthy ? 0 : backendHealthFailuresRef.current + 1;
         if (health.healthy && localHealthFailuresRef.current === 0) {
+          // Renew before the tunnel fails, when the API is still reachable.
+          if (Platform.OS === 'android' && activeProfile.transport !== 'vless' &&
+              localStatus?.state === 'connected' && input.sessionUserId) {
+            void dynamicRouteRuntime.prepare(input.sessionUserId, accessToken, input.isCurrentSessionOperation, activeProfile)
+              .catch(() => undefined);
+          }
           recoveryBackoffRef.current = resetRecoveryBackoff();
           const failure = lastRecoveryFailureRef.current;
           if (failure && input.onHealthRecovered && (activeProfile.transport === 'vless' || input.probeHealth) &&
@@ -232,6 +239,23 @@ export function useNativeVpnWatchdog(input: NativeVpnWatchdogInput): NativeVpnWa
           endpointProbeError: errorMessage(error, 'network_probe_failed'),
         }));
         if (!isCurrent() || input.operationInFlightRef.current) return;
+        // A probe can outlive a network handover. Recheck evidence from this
+        // profile before a stale usage sample can retire a working tunnel.
+        const latest = lastLocalStatusRef.current;
+        if (latest && latest !== latestLocal && latest.deviceId === activeDeviceId &&
+            latest.locationId === input.activeLocationId && latest.profileVersion === activeProfile.profileVersion &&
+            latest.status.state === 'connected' && latest.status.dataPlaneVerified === true &&
+            assessNativeTunnelHealth({
+              transport: activeProfile.transport,
+              deviceUsage: activeUsage,
+              nowMs: Date.now(),
+              staleHandshakeSeconds: input.staleHandshakeSeconds,
+              status: latest.status,
+            }).healthy) {
+          backendHealthFailuresRef.current = 0;
+          recoveryBackoffRef.current = resetRecoveryBackoff();
+          return;
+        }
         const assessment = assessVpnAutopilotIssue({
           healthReasons: health.reasons,
           localStatus,

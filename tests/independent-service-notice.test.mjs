@@ -60,6 +60,17 @@ test('API/manual warnings keep priority; failed/stale observer reads retain thei
   assert.equal(unknown.message, undefined);
 });
 
+test('location degradation keeps operator guidance without a duplicated machine heading', () => {
+  const project = incidentBanner => projectServiceNotice({config:{incidentBanner},unavailable:true},initialIndependentStatus);
+  const guidance = 'Используйте резервные профили.';
+  const notice = project('Локации: деградация. Локации работает нестабильно. ' + guidance);
+  assert.equal(notice.message, 'Локации работают нестабильно. ' + guidance);
+  assert.equal(notice.unavailable, true);
+  assert.equal(project('Профили доступа: деградация. Профили доступа работает нестабильно. ' + guidance).message,
+    'Профили доступа работают нестабильно. ' + guidance);
+  assert.equal(project('Плановые работы. ' + guidance).message, 'Плановые работы. ' + guidance);
+});
+
 test('independent warning is visible while the API is still pending; Home/Settings share polls and foreground reads', async () => {
   let foreground;
   const timers = new Set();

@@ -97,7 +97,6 @@ import { clearStagedDevicePSKProfile, loadStagedDevicePSKProfile, saveStagedDevi
 import { useVpnDiagnostics } from './useVpnDiagnostics';
 import { useVpnConnectionFlow } from './useVpnConnectionFlow';
 import { dynamicRouteRuntime } from './dynamicRouteRuntime';
-import { useVpnConnectionAnimations } from './useVpnConnectionAnimations';
 import { useCustomerRealtimeStatus } from '@/realtime/customer-realtime-context';
 import {
   createLocationCatalogRefresher,
@@ -260,7 +259,6 @@ export function useVpnConnection() {
               ? 'connected'
               : 'idle';
 
-  const { pulseProgress, spinProgress } = useVpnConnectionAnimations(connectionPhase);
   const autoConnectAttemptedRef = useRef(false);
   const vpnOperationInFlightRef = useRef(false);
   const vpnConnectGenerationRef = useRef(0);
@@ -589,13 +587,17 @@ export function useVpnConnection() {
     }
 
     void refreshLocations('startup').catch(() => undefined);
+  }, [accessToken, hasVpnAccess, refreshLocations, setLocationsData, setLocationsRefreshError, setVlessCatalog]);
+
+  useEffect(() => {
+    if (!accessToken || !hasVpnAccess || (Platform.OS === 'android' && !isAppActive)) return;
     const timer = setInterval(() => {
       void refreshLocations('interval').catch(() => undefined);
     }, locationRefreshMs);
     return () => {
       clearInterval(timer);
     };
-  }, [accessToken, hasVpnAccess, refreshLocations, setLocationsData, setLocationsRefreshError, setVlessCatalog]);
+  }, [accessToken, hasVpnAccess, isAppActive, refreshLocations]);
 
   useEffect(() => {
     if (!accessToken || !activeProfile?.device?.id || !isConnected) {
@@ -1214,6 +1216,7 @@ export function useVpnConnection() {
     rotateProfile: rotateActiveProfile,
     serverSelectionMode,
     sessionAccessToken: session?.accessToken,
+    sessionUserId: session?.user.id,
     setCachedProfile: cacheProfile,
     staleHandshakeSeconds: staleHandshakeReconnectSeconds,
     submitDiagnostics: submitVpnDiagnostics,
@@ -1803,8 +1806,6 @@ export function useVpnConnection() {
     isAutopilotActive,
     isLeakBlocked,
     connectionPhase,
-    pulseProgress,
-    spinProgress,
     activeProfile,
     activeProfileConfig,
     activeProfileDeviceId,

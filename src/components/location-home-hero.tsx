@@ -1,8 +1,10 @@
 import { ChevronRight, MapPin, Power, Settings, Shield } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useReducedMotion } from '@/ui/use-reduced-motion';
 import {
-  type Animated,
-  ImageBackground,
+  Animated,
+  useAnimatedValue,
+  Image,
   type ImageSourcePropType,
   StyleSheet,
   Text,
@@ -14,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { VpnLocation } from '@/api/vexApi';
 import { VexWordmark } from '@/components/vex-wordmark';
 import { VexPressable } from '@/ui/vex-ui';
+import { vexTheme } from '@/ui/vex-theme';
 import type { ConnectionPhase } from '@/screens/home-screen-helpers';
 import type { ServerSelectionMode } from '@/vpn/serverSelection';
 import {
@@ -24,13 +27,14 @@ import {
 } from '@/screens/home-screen-visual';
 
 const locationBackgrounds: Partial<Record<HomeLocationBackdropKey, ImageSourcePropType>> = {
-  de: require('../../assets/locations/frankfurt-de.png') as ImageSourcePropType,
-  fi: require('../../assets/locations/helsinki-fi.png') as ImageSourcePropType,
-  nl: require('../../assets/locations/amsterdam-nl.png') as ImageSourcePropType,
-  ru: require('../../assets/locations/moscow-ru.png') as ImageSourcePropType,
+  de: require('../../assets/locations/frankfurt-de.webp') as ImageSourcePropType,
+  fi: require('../../assets/locations/helsinki-fi.webp') as ImageSourcePropType,
+  nl: require('../../assets/locations/amsterdam-nl.webp') as ImageSourcePropType,
+  ru: require('../../assets/locations/moscow-ru.webp') as ImageSourcePropType,
 };
 
 type LocationHomeHeroProps = {
+  activeProtocol?: 'AmneziaWG' | 'VLESS';
   accountTierLabel?: string;
   children?: ReactNode;
   connectionPhase: ConnectionPhase;
@@ -41,12 +45,12 @@ type LocationHomeHeroProps = {
   onPowerPress: () => void;
   onSettingsPress: () => void;
   powerButtonDisabled: boolean;
-  protocolLabel?: 'AWG' | 'VLESS';
-  pulseProgress: Animated.Value;
+  protocolLabel?: 'AWG' | 'VLESS' | 'Авто';
   selectionMode: ServerSelectionMode;
 };
 
 export function LocationHomeHero({
+  activeProtocol,
   accountTierLabel,
   children,
   connectionPhase,
@@ -68,10 +72,36 @@ export function LocationHomeHero({
   const adaptivePower = largeText || availableWidth < 192;
   const presentation = homeConnectionPresentation(connectionPhase);
   const activationPending = connectionPhase === 'connecting' || connectionPhase === 'verifying';
-  const powerActionLabel = connectionPhase === 'connecting' ? 'Отменить подключение'
+  const tone = presentation.tone;
+  const reduceMotion = useReducedMotion();
+  const scale = useAnimatedValue(1);
+  const pulse = useAnimatedValue(0);
+  useEffect(() => {
+    if (reduceMotion || powerButtonDisabled) scale.setValue(1);
+  }, [powerButtonDisabled, reduceMotion, scale]);
+  useEffect(() => {
+    pulse.setValue(0);
+    if (reduceMotion || adaptivePower || (tone !== 'busy' && tone !== 'connected')) return;
+    const animation = Animated.loop(Animated.timing(pulse, {
+      toValue: 1, duration: tone === 'busy' ? 1350 : 650, useNativeDriver: true, isInteraction: false,
+    }), { iterations: tone === 'busy' ? 8 : 1 });
+    animation.start();
+    return () => animation.stop();
+  }, [adaptivePower, pulse, reduceMotion, tone]);
+  const press = (down: boolean) => {
+    if (!reduceMotion) Animated.timing(scale, {
+      toValue: down ? 0.96 : 1, duration: down ? 90 : 170, useNativeDriver: true, isInteraction: false,
+    }).start();
+  };
+  const colors = vexTheme.colors;
+  const accent = tone === 'connected' ? colors.success : tone === 'warning' ? colors.warning : colors.accent;
+  const powerActionLabel = connectionPhase === 'connected' ? 'Отключить VPN'
+    : connectionPhase === 'connecting' ? 'Отменить подключение'
     : activationPending ? presentation.helper : presentation.action;
-  const locationCopy = location ? homeLocationCopy(location, latencyText, selectionMode) : null;
+  const latency = latencyText.replace(/(\d) (мс|ms)$/, '$1\u00a0$2');
+  const locationCopy = location ? homeLocationCopy(location, latency, selectionMode) : null;
   const backgroundSource = locationBackgrounds[homeLocationBackdropKey(location)];
+  const [loadedPhoto, setLoadedPhoto] = useState<ImageSourcePropType | undefined>(undefined);
 
   const content = (
     <View
@@ -103,44 +133,54 @@ export function LocationHomeHero({
             style={styles.headerButton}
             title="Настройки"
           >
-            <Settings color="#B7C0C3" size={20} strokeWidth={1.75} />
+            <Settings color={colors.text} size={22} strokeWidth={1.75} />
           </VexPressable>
         </View>
       </View>
 
       <View style={[styles.portalStage, compact && styles.compactPortalStage]}>
-        <View
+        <Animated.View
           style={[
             styles.portalFrame,
+            { transform: [{ scale }] },
             adaptivePower && [styles.adaptivePortalFrame, { width: Math.min(320, availableWidth) }],
-            presentation.tone === 'connected' && styles.portalFrameConnected,
-            presentation.tone === 'warning' && styles.portalFrameWarning,
+            { borderColor: accent },
           ]}
         >
+          {!adaptivePower ? (
+            <Animated.View pointerEvents="none" style={[styles.signalRing, {
+              borderColor: accent,
+              opacity: pulse.interpolate({ inputRange: [0, 0.32, 1], outputRange: [0.2, 0.52, 0.2] }),
+              transform: [{ scale: pulse.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 1.09, 1] }) }],
+            }]} />
+          ) : null}
           <VexPressable
             accessibilityLabel={powerActionLabel}
+            accessibilityHint={presentation.helper}
             accessibilityRole="button"
             accessibilityState={{ busy: activationPending, disabled: powerButtonDisabled }}
             disabled={powerButtonDisabled}
             hoverStyle={styles.portalPressed}
             onPress={onPowerPress}
+            onPressIn={() => press(true)}
+            onPressOut={() => press(false)}
             style={[styles.portalButton, adaptivePower && styles.adaptivePortalButton, powerButtonDisabled && !activationPending && styles.portalDisabled]}
             title={powerActionLabel}
           >
             <View pointerEvents="none" style={styles.shieldIcon}>
-              <Shield color="#43D9E7" size={56} strokeWidth={1.75} />
-              <Power color="#43D9E7" size={24} strokeWidth={1.75} style={styles.powerIcon} />
+              <Shield color={accent} size={56} strokeWidth={1.75} />
+              <Power color={accent} size={24} strokeWidth={1.75} style={styles.powerIcon} />
             </View>
             <Text style={styles.portalAction}>{presentation.action}</Text>
             <Text style={styles.portalHelper}>{presentation.helper}</Text>
           </VexPressable>
-        </View>
+        </Animated.View>
       </View>
 
       <View style={styles.footer}>
         {children ? <View style={styles.notices}>{children}</View> : null}
         <VexPressable
-          accessibilityLabel={`${locationCopy ? `Выбрать локацию. Сейчас ${locationCopy.city}` : 'Выбрать локацию'}${protocolLabel ? `. Выбранный протокол: ${protocolLabel}` : ''}`}
+          accessibilityLabel={`${locationCopy ? `Выбрать локацию. Сейчас ${locationCopy.city}` : 'Выбрать локацию'}${activeProtocol ? `. Активный протокол: ${activeProtocol}` : protocolLabel ? `. Выбранный протокол: ${protocolLabel}` : ''}`}
           accessibilityRole="button"
           disabled={powerButtonDisabled && !location}
           hoverStyle={styles.locationPressed}
@@ -148,22 +188,26 @@ export function LocationHomeHero({
           style={styles.locationButton}
           title="Выбрать локацию"
         >
-          <View pointerEvents="none" style={styles.locationIcon}>
-            <MapPin color="#B7C0C3" size={20} strokeWidth={1.75} />
-          </View>
+          {availableWidth >= 332 && !largeText ? (
+            <View pointerEvents="none" style={styles.locationIcon}>
+              <MapPin color={colors.accent} size={20} strokeWidth={1.75} />
+            </View>
+          ) : null}
           <View style={styles.locationCopy}>
             <View style={styles.locationTitleRow}>
               <Text style={styles.locationTitle}>{locationCopy?.city ?? 'Локация не выбрана'}</Text>
-              <ChevronRight color="#B7C0C3" size={20} strokeWidth={1.75} />
             </View>
             <View style={styles.locationMetaRow}>
               <Text style={styles.locationMeta}>
                 {locationCopy?.countryAndLatency ?? 'Выберите доступный сервер'}
-                {protocolLabel ? ' · ' : ''}
-                {protocolLabel ? <Text testID="home-selected-protocol" style={styles.protocolLabel}>{protocolLabel}</Text> : null}
+                {!activeProtocol && protocolLabel && protocolLabel !== 'Авто' ? <> · <Text testID="home-selected-protocol" style={styles.protocolLabel}>{protocolLabel}</Text></> : null}
               </Text>
             </View>
+            {activeProtocol ? (
+              <Text testID="home-active-protocol" style={[styles.autoProtocol, styles.activeProtocol]}>{activeProtocol}</Text>
+            ) : protocolLabel === 'Авто' ? <Text testID="home-saved-protocol" style={styles.autoProtocol}>Протокол · Авто</Text> : null}
           </View>
+          <ChevronRight color={colors.textSecondary} size={22} strokeWidth={1.75} />
         </VexPressable>
       </View>
     </View>
@@ -174,13 +218,33 @@ export function LocationHomeHero({
   }
 
   return (
-    <ImageBackground resizeMode="cover" source={backgroundSource} style={styles.background}>
+    <View style={styles.background}>
+      {/* Keep the loaded native image mounted while the next city decodes. */}
+      {(loadedPhoto && loadedPhoto !== backgroundSource ? [loadedPhoto, backgroundSource] : [backgroundSource]).map(source => (
+        <Image
+          key={JSON.stringify(source)}
+          accessible={false}
+          pointerEvents="none"
+          resizeMode="cover"
+          source={source}
+          fadeDuration={0}
+          onLoad={source === backgroundSource && source !== loadedPhoto ? () => setLoadedPhoto(source) : undefined}
+          style={styles.photo}
+        />
+      ))}
       {content}
-    </ImageBackground>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  photo: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: '100%',
+    height: '100%',
+  },
   background: {
     flexGrow: 1,
     width: '100%',
@@ -197,7 +261,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   photoShade: {
-    backgroundColor: 'rgba(7, 10, 12, 0.3)',
+    backgroundColor: 'rgba(5, 13, 20, 0.39)',
     bottom: 0,
     left: 0,
     position: 'absolute',
@@ -239,6 +303,10 @@ const styles = StyleSheet.create({
   },
   headerButton: {
     alignItems: 'center',
+    backgroundColor: 'rgba(12, 21, 28, 0.78)',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: vexTheme.colors.lineStrong,
     height: 48,
     justifyContent: 'center',
     width: 48,
@@ -272,19 +340,19 @@ const styles = StyleSheet.create({
   },
   portalFrame: {
     alignItems: 'center',
-    backgroundColor: 'rgba(17, 20, 22, 0.96)',
-    borderColor: 'rgba(242, 245, 245, 0.16)',
+    backgroundColor: 'rgba(10, 21, 27, 0.97)',
     borderRadius: 96,
     borderWidth: 1,
     height: 192,
     justifyContent: 'center',
     width: 192,
   },
-  portalFrameConnected: {
-    borderColor: 'rgba(85, 214, 169, 0.5)',
-  },
-  portalFrameWarning: {
-    borderColor: 'rgba(243, 201, 105, 0.5)',
+  signalRing: {
+    position: 'absolute',
+    width: 210,
+    height: 210,
+    borderRadius: 105,
+    borderWidth: 3,
   },
   portalButton: {
     alignItems: 'center',
@@ -321,8 +389,10 @@ const styles = StyleSheet.create({
     color: '#B7C0C3',
     fontSize: 14,
     lineHeight: 20,
+    minHeight: 40,
     marginTop: 4,
     maxWidth: 168,
+    paddingHorizontal: 2,
     textAlign: 'center',
   },
   footer: {
@@ -333,22 +403,26 @@ const styles = StyleSheet.create({
   },
   locationButton: {
     alignItems: 'center',
-    backgroundColor: 'transparent',
-    borderRadius: 16,
+    backgroundColor: 'rgba(13, 23, 30, 0.94)',
+    borderRadius: 22,
+    borderColor: vexTheme.colors.lineStrong,
+    borderWidth: 1,
     flexDirection: 'row',
-    gap: 16,
+    gap: 10,
     minHeight: 88,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
   },
   locationPressed: {
     backgroundColor: 'rgba(17, 20, 22, 0.5)',
   },
   locationIcon: {
     alignItems: 'center',
-    height: 48,
+    backgroundColor: vexTheme.colors.accentMuted,
+    borderRadius: 20,
+    height: 40,
     justifyContent: 'center',
-    width: 24,
+    width: 40,
   },
   locationCopy: {
     flex: 1,
@@ -361,7 +435,7 @@ const styles = StyleSheet.create({
   locationTitle: {
     color: '#F4FCFD',
     flexShrink: 1,
-    fontSize: 24,
+    fontSize: 20,
     fontWeight: '500',
   },
   locationMetaRow: {
@@ -375,9 +449,16 @@ const styles = StyleSheet.create({
   locationMeta: {
     color: '#B7C0C3',
     flexShrink: 1,
-    fontSize: 15,
+    fontSize: 14,
     lineHeight: 20,
     fontVariant: ['tabular-nums'],
+  },
+  activeProtocol: { color: vexTheme.colors.success },
+  autoProtocol: {
+    color: vexTheme.colors.accentStrong,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 2,
   },
   protocolLabel: {
     color: '#B7C0C3',

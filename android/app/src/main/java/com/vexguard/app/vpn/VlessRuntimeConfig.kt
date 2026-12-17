@@ -9,7 +9,7 @@ internal object VlessRuntimeConfig {
   const val TUN_ADDRESS = "10.253.20.1"
   const val TUN_DNS = "10.253.20.2"
   const val TUN_IPV6 = "fd00:253:20::1"
-  const val MTU = 1280
+  const val MTU = 1500
   const val HEALTH_HOST = "vexguard.app"
   const val HEALTH_PATH = "/v1/app/remote-config"
   private const val OUTBOUND_TAG = "vex-vless"

@@ -6,7 +6,14 @@ export type ServiceNoticePresentation = { title: string; message?: string; unava
 // A fresh read from one source cannot remove a warning owned by another source.
 export function projectServiceNotice(api: RemoteConfigSnapshot, external: IndependentStatusState, now = Date.now()): ServiceNoticePresentation | null {
   const manual = api.config?.incidentBanner?.trim();
-  if (manual) return { title: 'Технические работы и неполадки VPN', message: manual, unavailable: api.unavailable };
+  if (manual) {
+    // Only collapse known generated headings. Keep all operator instructions.
+    const message = manual.replace(
+      /^(Локации|Профили доступа): деградация\. \1 работает нестабильно\./,
+      '$1 работают нестабильно.',
+    );
+    return { title: 'Состояние VPN', message, unavailable: api.unavailable };
+  }
   const fresh = !external.unavailable && !!parseIndependentServiceStatus(external.report, now);
   if (external.report?.status === 'maintenance') {
     return { title: external.report.title, message: external.report.message, unavailable: !fresh };

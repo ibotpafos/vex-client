@@ -12,12 +12,12 @@ import (
 )
 
 func TestControlDomainExactAllowlist(t *testing.T) {
-	for _, host := range []string{"vexguard.app", "www.vexguard.app", "api.vexguard.app", "api2.vexguard.app"} {
+	for _, host := range []string{"vexguard.app", "www.vexguard.app", "api.vexguard.app"} {
 		if !controlDomain(host) {
 			t.Errorf("control host rejected: %s", host)
 		}
 	}
-	for _, host := range []string{"", "api3.vexguard.app", "evil.vexguard.app", "evil.api.vexguard.app", "api.vexguard.app.evil.test", "api2.vexguard.app.evil.test", "api-vexguard.app", "api.vexguard.app:443", "104.16.10.10"} {
+	for _, host := range []string{"", "api2.vexguard.app", "api3.vexguard.app", "evil.vexguard.app", "evil.api.vexguard.app", "api.vexguard.app.evil.test", "api2.vexguard.app.evil.test", "api-vexguard.app", "api.vexguard.app:443", "104.16.10.10"} {
 		if controlDomain(host) {
 			t.Errorf("untrusted host admitted: %s", host)
 		}
@@ -33,7 +33,7 @@ func TestAPIControlHTTPSIndependentOfPolicyAndTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, state := range []string{"missing", "active", "expired", "stopped"} {
-		for _, host := range []string{"api.vexguard.app", "api2.vexguard.app"} {
+		for _, host := range []string{"api.vexguard.app"} {
 			for _, actual := range []netip.Addr{netip.MustParseAddr("104.16.10.10"), netip.MustParseAddr("2606:4700::1111")} {
 				t.Run(state+"/"+host+"/"+actual.String(), func(t *testing.T) {
 					clock := now

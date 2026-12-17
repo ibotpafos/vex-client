@@ -31,7 +31,10 @@ const listener = stripTypeScriptTypes(connection.slice(
   connection.lastIndexOf('  useEffect(() => {', listenerPosition),
   connection.indexOf('\n\n  const statusPollingRef', listenerPosition)));
 const phaseStart = connection.indexOf('  const isConnected =');
-const phase = stripTypeScriptTypes(connection.slice(phaseStart, connection.indexOf('  const { pulseProgress', phaseStart)));
+const phase = stripTypeScriptTypes(connection.slice(phaseStart, connection.indexOf('  const autoConnectAttemptedRef', phaseStart)));
+test('connection state does not allocate unused animation drivers', () => {
+  assert.doesNotMatch(connection, /useVpnConnectionAnimations|pulseProgress|spinProgress/);
+});
 const phaseFor = new Function('vpnStatusCore', 'isServerSwitching', 'isVpnBusy', phase + ';return connectionPhase;');
 const reconciliationStart = connection.indexOf('  reconcileReleasedStatusRef.current = async () => {');
 const reconciliation = stripTypeScriptTypes(connection.slice(reconciliationStart, connection.indexOf('\n\n  useEffect', reconciliationStart)));

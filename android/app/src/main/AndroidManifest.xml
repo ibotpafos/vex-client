@@ -45,7 +45,24 @@
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="vexguard" android:host="auth" android:pathPrefix="/callback"/>
       </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="vexguard" android:host="open"/>
+      </intent-filter>
     </activity>
+    <service android:name=".vpn.VexTileService" android:label="@string/app_name"
+        android:icon="@drawable/ic_vpn_control" android:exported="true"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+    </service>
+    <receiver android:name=".vpn.VexWidget" android:exported="false" android:label="@string/app_name">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/vex_widget"/>
+    </receiver>
+    <activity android:name=".vpn.VexWidgetAction" android:exported="false"
+        android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay"/>
     <service android:name="org.amnezia.awg.backend.GoBackend$VpnService" android:exported="false" android:foregroundServiceType="systemExempted" android:permission="android.permission.BIND_VPN_SERVICE">
       <!-- Started explicitly by GoBackend. Only the offline boot service may
            handle an implicit system Always-on start. Remove library filters. -->

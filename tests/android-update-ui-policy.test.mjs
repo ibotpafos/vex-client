@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
+import { loadModule } from "./vpn-module-loader.cjs";
 import { requiresNativeUpdate } from "../src/api/updatePreflight.ts";
 const source = readFileSync(
   "src/components/android-update-overlay.tsx",
@@ -10,6 +11,32 @@ const fn = source.slice(
   source.indexOf("function shouldShowUpdateSheet("),
   source.indexOf("\nfunction isAndroidSigningKeyMigration("),
 );
+for (const fails of [false, true]) {
+  const labels = [];
+  let emit;
+  const { installWithProgress } = loadModule("src/components/install-with-progress.ts", {
+    "react-native": { DeviceEventEmitter: {
+      addListener(name, callback) {
+        assert.equal(name, "VexApkProgress");
+        emit = callback;
+        return { remove() { emit = null; } };
+      },
+    } },
+    "@/api/manualUpdateInstall": { async installManualUpdate() {
+      emit({done: 1048576, total: 4194304});
+      if (fails) throw new Error("offline");
+      emit({done: 4194304, total: 4194304});
+      return "installed";
+    } },
+  });
+  const result = installWithProgress({}, "android", label => labels.push(label));
+  if (fails) await assert.rejects(result, /offline/);
+  else assert.equal(await result, "installed");
+  assert.equal(labels[1], "Подготовлено 25% из 4,0 МиБ");
+  if (!fails) assert.equal(labels[2], "Проверяем обновление…");
+  assert.equal(labels.at(-1), null);
+  assert.equal(emit, null);
+}
 const js = ts.transpileModule(fn, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;

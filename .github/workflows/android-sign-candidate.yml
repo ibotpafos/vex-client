@@ -136,14 +136,19 @@ jobs:
           java-version: "17"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
           cache: false
-      - run: npm ci
+      - name: Install dependencies and run routing race tests
+        run: |-
+          set -euo pipefail
+          (cd native-routing && go test -race ./...) &
+          routing_pid=$!
+          status=0
+          npm ci || status=$?
+          wait "$routing_pid" || status=$?
+          exit "$status"
       - name: Quality before signing
         run: npm run check
-      - name: Native data-plane and routing race tests before signing
-        working-directory: native-routing
-        run: go test -race ./...
       - name: Install locked Android SDK
         env:
           VEX_ANDROID_SDK_ORCHESTRATION: ${{ steps.source.outputs.sdk_directory }}
@@ -168,8 +173,7 @@ jobs:
           bash scripts/verify_android_signing_secret.sh cc569dfaa4c2c82379669b7c13606eb268cc3eba90a9c88e20a2d4500daf8470
           python3 -c 'import base64,os; open(os.environ["VEX_UPLOAD_STORE_FILE"],"wb").write(base64.b64decode(os.environ["ANDROID_RELEASE_KEYSTORE_BASE64"],validate=True))'
           export EXPO_PUBLIC_SENTRY_RELEASE="vex-android@$(node -p "require('./versions.json').android.version")+$(node -p "require('./app.json').expo.android.versionCode")"
-          npm run android:release -- --no-daemon
-          (cd android && ./gradlew :app:testDebugUnitTest --no-daemon)
+          npm run android:release -- :app:testDebugUnitTest --no-daemon
           apk="dist/android/$(node -p 'require("./dist/android/release-manifest.json").updater')"
           apksigner verify --verbose --print-certs "$apk" > "${apk}.verified-signature.txt"
           grep -Fxq "Signer #1 certificate SHA-256 digest: cc569dfaa4c2c82379669b7c13606eb268cc3eba90a9c88e20a2d4500daf8470" "${apk}.verified-signature.txt"

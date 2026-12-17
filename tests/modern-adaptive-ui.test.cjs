@@ -13,15 +13,19 @@ function fixture({width=360,height=800,fontScale=1,platform='android',insets={to
   const cache = new Map();
   const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
   const react = {...React,useEffect:()=>{},useState:value=>[value,()=>{}],useRef:current=>({current}),useMemo:fn=>fn(),useCallback:fn=>fn};
-  const Stack = Object.assign(({children})=>React.createElement('Stack',null,children),{
+  const Stack = Object.assign(({children,...props})=>React.createElement('Stack',props,children),{
     Screen:'Screen',Protected:({guard,children})=>guard?children:null,
   });
   const ui = Object.fromEntries(['Button','Column','Host','Spacer','Text','ScrollView'].map(name=>[name,`UI${name}`]));
   const native = {Platform:{OS:platform},StyleSheet:{create:value=>value,flatten,hairlineWidth:0.5},
-    useWindowDimensions:()=>({width,height,fontScale,scale:1}),View:'View',Text:'Text',Pressable:'Pressable',ImageBackground:'ImageBackground',ScrollView:'ScrollView',AppState:{}};
+    FlatList:'FlatList',TextInput:'TextInput',
+    Animated:{View:'AnimatedView'},useAnimatedValue:value=>({value,interpolate:config=>config}),
+    useWindowDimensions:()=>({width,height,fontScale,scale:1}),View:'View',Text:'Text',Pressable:'Pressable',Image:'Image',ImageBackground:'ImageBackground',ScrollView:'ScrollView',AppState:{}};
   const boundaries = {
+    '@/native/secureStore':{getItemAsync:async()=>null,setItemAsync:async()=>{}},
+    '@/api/vexApi':{hasPaidEntitlement:()=>false},
     react,'react/jsx-runtime':require('react/jsx-runtime'),'react-native':native,
-    expo:{requireNativeModule:name=>{assert.equal(name,'ExpoUI');return {};}},
+    expo:{requireNativeModule:name=>{assert.notEqual(platform,'web','web has no native ExpoUI module');assert.equal(name,'ExpoUI');return {};}},
     '@expo/ui':ui,'react-native-safe-area-context':{SafeAreaView:'SafeAreaView',useSafeAreaInsets:()=>insets,SafeAreaProvider:'SafeAreaProvider'},
     'lucide-react-native':Object.fromEntries(['ChevronRight','MapPin','Power','Settings','Shield'].map(name=>[name,name])),
     '@/native/cryptoPolyfill':{},'@/observability/sentry':{initSentry:()=>{},captureError:()=>{}},
@@ -38,7 +42,7 @@ function fixture({width=360,height=800,fontScale=1,platform='android',insets={to
     const absolute=path.isAbsolute(file)?file:path.join(root,file);
     if(cache.has(absolute))return cache.get(absolute).exports;
     if(absolute.endsWith('.json'))return JSON.parse(fs.readFileSync(absolute,'utf8'));
-    if(absolute.endsWith('.png'))return 'fixture-photo';
+    if(absolute.endsWith('.webp'))return 'fixture-photo';
     const module={exports:{}};cache.set(absolute,module);
     const code=ts.transpileModule(fs.readFileSync(absolute,'utf8'),{fileName:absolute,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
     new Function('require','module','exports','__DEV__',code)(id=>{
@@ -49,11 +53,11 @@ function fixture({width=360,height=800,fontScale=1,platform='android',insets={to
       else if(id==='@expo/ui/swift-ui/modifiers')next=path.join(root,'node_modules/@expo/ui/src/swift-ui/modifiers/index.ts');
       else if(id.startsWith('.'))next=path.resolve(path.dirname(absolute),id);
       else throw Error(`Unadapted dependency ${id}`);
-      const source=[next,next+'.ts',next+'.tsx',path.join(next,'index.ts')].find(p=>fs.existsSync(p)&&fs.statSync(p).isFile());assert.ok(source,`Missing ${id}`);return load(source);
+      const source=[next,next+'.'+platform+'.ts',next+'.ts',next+'.tsx',path.join(next,'index.ts')].find(p=>fs.existsSync(p)&&fs.statSync(p).isFile());assert.ok(source,`Missing ${id}`);return load(source);
     },module,module.exports,false);
     return module.exports;
   }
-  return {load,flatten};
+  return {load,flatten,native,react};
 }
 function expand(tree) {
   if(Array.isArray(tree))return tree.flatMap(expand);
@@ -67,8 +71,200 @@ function nodes(tree,ancestors=[]) {
   return [{tree,ancestors},...[tree.props?.children].flat(Infinity).flatMap(child=>nodes(child,[...ancestors,tree]))];
 }
 const props = {connectionPhase:'idle',latencyText:'18 мс',selectionMode:'auto',protocolLabel:'AWG',location:{id:'de',countryCode:'DE',city:'Frankfurt'},
-  onPowerPress:()=>{},onSettingsPress:()=>{},onLocationPress:()=>{},powerButtonDisabled:false,pulseProgress:{}};
+  onPowerPress:()=>{},onSettingsPress:()=>{},onLocationPress:()=>{},powerButtonDisabled:false};
 const styleOf=(f,node)=>f.flatten(typeof node.props.style==='function'?node.props.style({pressed:false}):node.props.style);
+
+test('hidden Android server panel cannot take touches or accessibility focus',()=>{
+  const f=fixture();
+  const {ServerPickerModal}=f.load('src/components/server-picker-panel.tsx');
+  const rows=nodes(expand(React.createElement(ServerPickerModal,{visible:false,locations:[],selectionMode:'auto'})));
+  const panel=rows.find(x=>x.tree.props.testID==='server-picker-layer').tree;
+  assert.equal(panel.props.pointerEvents,'none');
+  assert.equal(panel.props.importantForAccessibility,'no-hide-descendants');
+});
+
+test('location changes retain the last photo until the next image loads',()=>{
+  const f=fixture();
+  let photo='previous';
+  f.react.useState=value=>value===true?[true,()=>{}]:[photo,next=>{photo=next;}];
+  const hero=f.load('src/components/location-home-hero.tsx').LocationHomeHero;
+  const images=()=>nodes(expand(hero(props))).filter(x=>x.tree.type==='Image').map(x=>x.tree.props);
+  const pending=images();
+  assert.deepEqual(pending.map(x=>x.source),['previous','fixture-photo']);
+  for (const {style} of pending) {
+    assert.equal(style?.width, '100%');
+    assert.equal(style.height, '100%');
+    assert.equal(style.position, 'absolute');
+  }
+  pending[1].onLoad();
+  assert.deepEqual(images().map(x=>x.source),['fixture-photo']);
+});
+
+test('Android settings open directly without animating the full scroll view',()=>{
+  const f=fixture();
+  const routes=nodes(expand(f.load('app/(app)/_layout.tsx').default()));
+  assert.equal(routes.find(x=>x.tree.props.name==='settings').tree.props.options.animation,'none');
+});
+
+test('Android app routing renders rows on demand and preserves selection and search',()=>{
+  const f=fixture(),calls=[];
+  const {UniversalVpnApplicationsContent}=f.load('src/components/universal-vpn-applications-content.android.tsx');
+  const item={packageName:'app.fixture',label:'Fixture'};
+  const rows=nodes(expand(UniversalVpnApplicationsContent({applications:[item],selectedPackages:new Set([item.packageName]),mode:'selected',
+    onQueryChange:q=>calls.push(q),onModeChange:m=>calls.push(m),onToggleApplication:p=>calls.push(p)})));
+  const list=rows.find(x=>x.tree.type==='FlatList').tree.props;
+  assert.equal(list.keyExtractor(item),item.packageName);
+  assert.ok(list.initialNumToRender<=10);
+  assert.ok(list.maxToRenderPerBatch<=3);
+  const row=expand(list.renderItem({item}));
+  assert.equal(row.props.accessibilityState.checked,true);
+  row.props.onPress();
+  rows.find(x=>x.tree.type==='TextInput').tree.props.onChangeText('query');
+  rows.find(x=>x.tree.props.testID==='vpn-mode-all').tree.props.onPress();
+  assert.deepEqual(calls,['app.fixture','query','all']);
+});
+
+test('favorites only reorder visible countries, preserving auto selection and individual actions',()=>{
+  const f=fixture(), calls=[];
+  const {ServerPickerContent}=f.load('src/components/server-picker-panel.tsx');
+  const locations=['DE','FI'].map((countryCode,i)=>({countryCode,id:countryCode,city:countryCode,
+    healthyNodes:1,availability:'available',status:'active',latencyMs:i+1}));
+  const render=()=>nodes(expand(React.createElement(ServerPickerContent,{locations,selectionMode:'auto',
+    isVpnBusy:false,favorites:['FI','US'],onFavorite:code=>calls.push(code),onSelect:id=>calls.push('select-'+id)})));
+  const rows=render().map(x=>x.tree.props);
+  assert.deepEqual(rows.filter(p=>p.testID?.startsWith('server-picker-country-')).map(p=>p.testID),
+    ['server-picker-country-fi','server-picker-country-de']);
+  const pin=rows.find(p=>p.testID==='favorite-fi');
+  assert.equal(pin.accessibilityState.checked,true);
+  pin.onPress();
+  assert.deepEqual(calls,['FI']);
+  assert.equal(rows.find(p=>p.testID==='server-picker-auto').accessibilityState.selected,true);
+});
+
+test('only Android can bind the VPN tile, widget taps target a private activity',async()=>{
+  const manifest=await AndroidConfig.Manifest.readAndroidManifestAsync(path.join(root,'android/app/src/main/AndroidManifest.xml'));
+  const app=AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
+  const component=(kind,name)=>app[kind]?.find(item=>item.$['android:name']===name);
+  const tile=component('service','.vpn.VexTileService');
+  assert.equal(tile?.$['android:permission'],'android.permission.BIND_QUICK_SETTINGS_TILE');
+  assert.equal(component('activity','.vpn.VexWidgetAction')?.$['android:exported'],'false');
+  assert.equal(component('receiver','.vpn.VexWidget')?.$['android:exported'],'false');
+});
+
+test('quick controls only act on matching settled states and never release a leak block',()=>{
+  const {canRunQuickAction}=fixture().load('src/vpn/quickAction.ts');
+  const off={state:'disconnected'},on={state:'connected',verified:true};
+  assert.ok(canRunQuickAction('connect','idle',off));
+  assert.ok(canRunQuickAction('disconnect','connected',on));
+  for(const [request,phase,status] of [['connect','idle',on],['disconnect','connected',off],
+    ['disconnect','connected',{...on,verified:false}],['connect','idle',{...off,leakProtection:'blocking'}],
+    ['disconnect','verifying',on],['connect','blocked',off],['other','idle',off]]) {
+    assert.equal(canRunQuickAction(request,phase,status),false);
+  }
+});
+
+test('Android sheet offers retry on error and highlights automatic selection',()=>{
+  const f=fixture();let retries=0;
+  const {ServerPickerContent}=f.load('src/components/server-picker-panel.tsx');
+  const rows=nodes(expand(React.createElement(ServerPickerContent,{locations:[],selectionMode:'auto',refreshError:true,onRetry:()=>retries++})));
+  const auto=rows.find(x=>x.tree.props.testID==='server-picker-auto').tree;
+  assert.equal(auto.props.disabled,true);
+  assert.equal(auto.props.accessibilityState.selected,true);
+  rows.find(x=>x.tree.props.testID==='server-picker-retry').tree.props.onPress();
+  assert.equal(retries,1);
+});
+
+test('the web navigator can load the welcome screen without native SwiftUI',()=>{
+  const f=fixture({platform:'web'});
+  const welcome=f.load('src/components/universal-sign-in-welcome.tsx');
+  assert.ok(welcome.UniversalSignInWelcome({onContinue:()=>{}}));
+});
+
+test('iOS keeps the SwiftUI frame on the welcome screen',()=>{
+  const f=fixture({platform:'ios'});
+  const welcome=f.load('src/components/universal-sign-in-welcome.tsx');
+  const entries=nodes(expand(welcome.UniversalSignInWelcome({onContinue:()=>{}})));
+  const column=entries.find(x=>x.tree.type==='UIColumn').tree;
+  assert.ok(column.props.modifiers[0].minHeight>0);
+});
+
+test('Android launch keeps the dark surface without mounting a temporary Compose host',()=>{
+  const f=fixture({isLoading:true});
+  const entries=nodes(expand(f.load('app/_layout.tsx').default()));
+  assert.equal(entries.some(x=>x.tree.type==='UIHost'),false);
+  assert.ok(entries.some(x=>styleOf(f,x.tree).backgroundColor==='#111416'));
+  const theme=fs.readFileSync(path.join(root,'android/app/src/main/res/values/styles.xml'),'utf8');
+  assert.match(theme,/android:windowBackground">#111416</);
+  const ready=nodes(expand(fixture({isLoading:false,session:null}).load('app/_layout.tsx').default()));
+  const stack=ready.find(x=>x.tree.type==='Stack').tree;
+  assert.equal(stack.props.screenOptions?.contentStyle?.backgroundColor,'#111416');
+});
+
+test('power control identifies the action and colors only a connected tunnel green',()=>{
+  const f=fixture();
+  for(const [connectionPhase,label,color] of [['connected','Отключить VPN','#55D6A9'],['idle','Подключить','#43D9E7'],['blocked','Отключить','#F3C969']]){
+    const entries=nodes(expand(f.load('src/components/location-home-hero.tsx').LocationHomeHero({...props,connectionPhase})));
+    assert.ok(entries.some(x=>x.tree.props.accessibilityLabel===label));
+    assert.equal(entries.find(x=>x.tree.type==='Shield').tree.props.color,color);
+    const location=entries.find(x=>x.tree.props.accessibilityLabel?.startsWith('Выбрать локацию')).tree;
+    assert.notEqual(styleOf(f,location).backgroundColor,'transparent');
+  }
+});
+
+test('power feedback stays inside the control and auto protocol belongs to the location',()=>{
+  const f=fixture();
+  const entries=nodes(expand(f.load('src/components/location-home-hero.tsx').LocationHomeHero({...props,protocolLabel:'Авто'})));
+  const button=entries.find(x=>x.tree.props.accessibilityLabel==='Подключить').tree;
+  assert.equal(typeof button.props.onPressIn,'function');
+  assert.equal(typeof button.props.onPressOut,'function');
+  const badge=entries.find(x=>x.tree.props.testID==='home-saved-protocol');
+  assert.ok(badge.ancestors.some(x=>x.props.title==='Выбрать локацию'||x.props.accessibilityLabel?.startsWith('Выбрать локацию')));
+});
+
+test('the active protocol replaces the preference on the location row',()=>{
+  const f=fixture();
+  const entries=nodes(expand(f.load('src/components/location-home-hero.tsx').LocationHomeHero({...props,connectionPhase:'connected',protocolLabel:'Авто',activeProtocol:'AmneziaWG'})));
+  assert.equal(entries.find(x=>x.tree.props.testID==='home-active-protocol')?.tree.props.children[0],'AmneziaWG');
+  assert.ok(!entries.some(x=>x.tree.props.testID==='home-saved-protocol'));
+});
+
+test('motion respects reduced motion and never loops on idle',()=>{
+  for (const [phase, reduced, loops] of [['idle',false,0],['connecting',true,0],['connecting',false,8],['connected',false,1]]) {
+    const f=fixture(), timings=[], cleanups=[];
+    let iterations=0,stopped=false;
+    f.react.useState=()=>[reduced,()=>{}];
+    f.react.useEffect=fn=>cleanups.push(fn());
+    f.native.AccessibilityInfo={addEventListener:()=>({remove(){}}),isReduceMotionEnabled:async()=>reduced};
+    f.native.useAnimatedValue=()=>({setValue(){},interpolate:config=>config});
+    f.native.Animated.timing=(_,config)=>{timings.push(config);return {start(){}};};
+    f.native.Animated.loop=(_,config)=>({start(){iterations=config.iterations;},stop(){stopped=true;}});
+    const tree=expand(f.load('src/components/location-home-hero.tsx').LocationHomeHero({...props,connectionPhase:phase}));
+    const button=nodes(tree).find(x=>x.tree.props.onPressIn).tree;
+    button.props.onPressIn();button.props.onPressOut();
+    assert.equal(iterations,loops);
+    assert.deepEqual(timings.slice(loops?1:0).map(t=>t.toValue),reduced?[]:[0.96,1]);
+    assert.ok(timings.every(t=>t.useNativeDriver&&!t.isInteraction));
+    cleanups.forEach(clean=>clean?.());
+    assert.equal(stopped,loops>0);
+  }
+});
+
+test('a narrow location row keeps room for the name and latency',()=>{
+  const f=fixture({width:320,height:590,fontScale:1});
+  const entries=nodes(expand(f.load('src/components/location-home-hero.tsx').LocationHomeHero(props)));
+  assert.equal(entries.some(x=>x.tree.type==='MapPin'),false);
+  assert.ok(entries.some(x=>x.tree.type==='ChevronRight'));
+});
+
+test('power control reserves both status lines before the tunnel is connected',()=>{
+  const f=fixture();
+  for(const connectionPhase of ['idle','connecting','connected']){
+    const tree=expand(f.load('src/components/location-home-hero.tsx').LocationHomeHero({...props,connectionPhase}));
+    const helper=nodes(tree).find(x=>['VPN выключен','Связь с сервером','Соединение защищено'].includes(x.tree.props.children?.[0]));
+    const style=styleOf(f,helper.tree);
+    assert.equal(style.minHeight,2*style.lineHeight);
+  }
+});
 
 test('Android native orientation/back settings agree with real Expo config and retain service/auth boundaries',async()=>{
   const f=fixture();const config=f.load('app.config.ts').default({config:{}});
@@ -82,6 +278,9 @@ test('Android native orientation/back settings agree with real Expo config and r
   assert.equal(activity.$['android:launchMode'],'singleTask');
   const auth=activity['intent-filter'].flatMap(x=>x.data??[]).find(x=>x.$['android:host']==='auth');
   assert.deepEqual(auth.$,{'android:scheme':'vexguard','android:host':'auth','android:pathPrefix':'/callback'});
+  const open=activity['intent-filter'].find(x=>(x.data??[]).some(d=>d.$['android:host']==='open'));
+  assert.deepEqual(open.data.map(d=>d.$),[{'android:scheme':'vexguard','android:host':'open'}]);
+  assert.deepEqual(config.android.intentFilters.find(x=>x.data.some(d=>d.host==='open')).data,[{scheme:'vexguard',host:'open'}]);
   const systemVpn=(application.service??[]).filter(s=>(s['intent-filter']??[]).some(x=>(x.action??[]).some(a=>a.$['android:name']==='android.net.VpnService')));
   assert.deepEqual(systemVpn.map(x=>x.$['android:name']),['.vpn.VexBootProtectionService']);
 });
@@ -103,6 +302,30 @@ for(const width of [280,320,800])test(`VexScreen respects horizontal safe bounds
   const style=styleOf(f,shell);assert.ok(style.width<=width-insets.left-insets.right);assert.ok(style.width>=0&&style.width<=430);
 });
 for(const dims of [{width:320,height:640,fontScale:2},{width:800,height:360,fontScale:2},{width:360,height:800,fontScale:1}]){
+ test(`Android offers sign-in methods immediately at ${dims.width}dp`,()=>{
+  const f=fixture(dims), calls=[];
+  const tree=expand(f.load('src/components/universal-sign-in-welcome.tsx').AndroidSignInWelcome({
+    onContinue:()=>calls.push('email'),onGoogle:()=>calls.push('google'),onWebsite:()=>calls.push('website'),
+  }));
+  for(const {tree:button} of nodes(tree))if(button.props.accessibilityRole==='button')button.props.onPress();
+  assert.deepEqual(calls,['google','email','website']);
+ });
+ test(`Android welcome renders without Compose before Continue at ${dims.width}dp`,()=>{
+  const f=fixture(dims);let continued=0;
+  const tree=expand(f.load('src/components/universal-sign-in-welcome.tsx').AndroidSignInWelcome({onContinue:()=>continued++}));
+  const entries=nodes(tree);
+  assert.equal(entries.some(x=>x.tree.type==='UIHost'||x.tree.type==='UIButton'),false);
+  const logo=entries.find(x=>x.tree.type==='Image').tree;
+  assert.equal(logo.props.accessible,false);
+  assert.ok(styleOf(f,logo).height <= (dims.height < 500 ? 64 : 112));
+  assert.equal(entries.filter(x=>x.tree.props.accessibilityRole==='header').length,1);
+  const entry=entries.find(x=>x.tree.props.accessibilityRole==='button');
+  assert.ok(entry.ancestors.some(x=>x.type==='ScrollView'));
+  const style=styleOf(f,entry.tree);
+  assert.ok(style.minHeight>=48 && !style.height);
+  assert.ok(style.maxWidth<=480);
+  entry.tree.props.onPress();assert.equal(continued,1);
+ });
  test(`welcome CTA grows and scrolls instead of fixing native text height (${dims.width}x${dims.height}, font${dims.fontScale})`,()=>{
   const f=fixture(dims);let continued=0;const tree=expand(f.load('src/components/universal-sign-in-welcome.tsx').UniversalSignInWelcome({onContinue:()=>continued++}));
   const entry=nodes(tree).find(x=>x.tree.type==='UIButton');assert.ok(entry.ancestors.some(x=>x.type==='UIScrollView'));
@@ -135,7 +358,7 @@ test('portrait appearance and existing disabled/busy semantics are preserved',()
 for(const state of [{session:null,isLoading:false},{session:{user:{id:'fixture'}},isLoading:false},{session:null,isLoading:true}]){
  test(`actual root preserves auth/callback/protected routes (session=${!!state.session}, loading=${state.isLoading})`,()=>{
   const tree=expand(fixture(state).load('app/_layout.tsx').default());const names=nodes(tree).filter(x=>x.tree.type==='Screen').map(x=>x.tree.props.name);
-  if(state.isLoading)assert.deepEqual(names,[]);else assert.deepEqual(names,['index','auth/callback',state.session?'(app)':'sign-in']);
+  if(state.isLoading)assert.deepEqual(names,[]);else assert.deepEqual(names,['index','open','auth/callback',state.session?'(app)':'sign-in']);
  });
 }
 test('actual root recovery retry remains reachable through a scroll container',()=>{
@@ -177,6 +400,13 @@ test('hero action stays inside asymmetric landscape cutouts',()=>{
  const frame=power.ancestors.find(x=>styleOf(f,x).minHeight===192);assert.ok(frame);assert.ok(styleOf(f,frame).width<=200);
 });
 
+
+test('Android settings group rows without clipping each one to rounded corners',()=>{
+  const f=fixture();
+  const section=f.load('src/components/vex-settings-section.tsx').VexSection({title:'Настройки',children:'row'});
+  assert.equal(section.props.collapsable,false);
+  assert.notEqual(section.props.children[1].props.style.overflow,'hidden');
+});
 
 for (const platform of ['android','web','ios']) test(`actual HomeBody keeps short-screen content scrollable on ${platform}`, () => {
   const filename=path.join(root,'src/screens/home-screen.tsx');

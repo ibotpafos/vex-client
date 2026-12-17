@@ -6,16 +6,9 @@ import {
   Check,
   ChevronRight,
   ChevronLeft,
-  CreditCard,
-  FlaskConical,
-  Globe2,
-  Languages,
   LogOut,
-  MessageSquare,
-  Power,
   RefreshCw,
   ServerCog,
-  Smartphone,
 } from "lucide-react-native";
 import React from "react";
 import {
@@ -23,6 +16,7 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from "react-native";
@@ -43,6 +37,7 @@ import { useVpnConnectionContext } from "@/vpn/vpn-connection-context";
 import { useVexSettings } from "./useVexSettings";
 
 export default function SettingsScreen() {
+  const [detailsOpen, setDetailsOpen] = React.useState(Platform.OS !== 'android');
   const [isSavingTransport, setIsSavingTransport] = React.useState(false);
   const [isSavingSmartRouting, setIsSavingSmartRouting] = React.useState(false);
   const [applicationRoutingSummary, setApplicationRoutingSummary] = React.useState('Все приложения');
@@ -146,6 +141,7 @@ export default function SettingsScreen() {
       </View>
 
       <ScrollView
+        removeClippedSubviews={false}
         alwaysBounceVertical={false}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.scrollContent}
@@ -164,9 +160,6 @@ export default function SettingsScreen() {
             accessibilityState={{ checked: isAutomationEnabled, disabled: isSavingAutomation }}
             accessibilityLabel={automationTitle}
           >
-            <View style={styles.rowIcon}>
-              <Power color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
-            </View>
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>{automationTitle}</Text>
               <Text numberOfLines={2} style={styles.rowDescription}>
@@ -183,12 +176,9 @@ export default function SettingsScreen() {
               />
             </View>
           </VexPressable>
-        </VexSection>
-
-        {isAndroidApp ? (
-          <VexSection title="Защита при загрузке">
+          {isAndroidApp ? (
             <VexPressable
-              style={styles.settingRow}
+              style={[styles.settingRow, styles.lastRow]}
               accessibilityRole="button"
               accessibilityLabel="Настроить защиту VPN при загрузке"
               onPress={() => {
@@ -207,15 +197,14 @@ export default function SettingsScreen() {
                 <Text style={styles.rowTitle}>Постоянная VPN</Text>
                 <Text style={styles.rowDescription}>Интернет только через VPN</Text>
               </View>
-              <ChevronRight color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
+              <View style={styles.rowChevron} />
             </VexPressable>
-          </VexSection>
-        ) : null}
+          ) : null}
+        </VexSection>
 
         {isAndroidApp ? (
           <VexSection title="Протокол VPN">
             {unavailableTransportMessage ? <Text accessibilityRole="alert" style={[styles.rowDescription, { padding: 16 }]}>{unavailableTransportMessage}</Text> : null}
-            {vpnStatus.state === 'connected' ? <Text style={styles.rowDescription}>Подключено: {vpnStatus.transport === 'vless' ? 'VLESS' : 'AmneziaWG'}</Text> : null}
             {(supportsVless ? ['auto', 'amneziawg', 'vless'] as const : ['auto', 'amneziawg'] as const).map((protocol) => (
               <VexPressable
                 key={protocol}
@@ -230,13 +219,14 @@ export default function SettingsScreen() {
                     .catch((error: unknown) => showSettingsToast({ message: error instanceof Error ? error.message : 'Не удалось сохранить протокол.', variant: 'error' }))
                     .finally(() => setIsSavingTransport(false));
                 }}
-                style={styles.settingRow}
+                style={[styles.settingRow, protocol === (supportsVless ? 'vless' : 'amneziawg') && styles.lastRow]}
               >
                 <View style={styles.rowCopy}>
                   <Text style={styles.rowTitle}>{protocol === 'auto' ? 'Авто' : protocol === 'vless' ? 'VLESS' : 'AmneziaWG'}</Text>
-                  {protocol !== 'amneziawg' ? <Text style={styles.rowDescription}>{protocol === 'auto'
-                    ? 'Выбор доступного протокола'
-                    : 'Без умного режима. UDP может не работать.'}</Text> : null}
+                  {protocol === 'vless' ? <Text style={styles.rowDescription}>Без умного режима. UDP может не работать.</Text> : null}
+                  {vpnStatus.state === 'connected' && protocol === vpnStatus.transport ? (
+                    <Text style={styles.rowDescription}>Сейчас подключён</Text>
+                  ) : null}
                 </View>
                 {transport === protocol ? <Check color={vexTheme.colors.accent} size={20} accessible={false} /> : null}
               </VexPressable>
@@ -257,16 +247,13 @@ export default function SettingsScreen() {
               hoverStyle={{ backgroundColor: vexTheme.colors.surfaceRaised }}
               title="Выбрать приложения для VPN"
             >
-              <View style={styles.rowIcon}>
-                <Smartphone color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
-              </View>
               <View style={styles.rowCopy}>
                 <Text style={styles.rowTitle}>Приложения через VPN</Text>
                 <Text style={[styles.rowValue, applicationRoutingSummary !== 'Все приложения' && styles.rowValueActive]}>
                   {applicationRoutingSummary}
                 </Text>
               </View>
-              <ChevronRight color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
+              <View style={styles.rowChevron} />
             </VexPressable>
           ) : null}
           <VexPressable
@@ -278,9 +265,6 @@ export default function SettingsScreen() {
             accessibilityState={{ checked: isAutoServerSelectionEnabled, disabled: isSavingServerSelection }}
             accessibilityLabel="Автовыбор сервера"
           >
-            <View style={styles.rowIcon}>
-              <ServerCog color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
-            </View>
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>Автовыбор сервера</Text>
               <Text style={styles.rowDescription}>
@@ -333,9 +317,6 @@ export default function SettingsScreen() {
             accessibilityState={{ checked: isSmartRoutingEnabled, disabled: isSavingSmartRouting || transport === 'vless' }}
             accessibilityLabel="Умный режим"
           >
-            <View style={styles.rowIcon}>
-              <Globe2 color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
-            </View>
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>Умный режим</Text>
               <Text style={styles.rowDescription}>
@@ -355,15 +336,12 @@ export default function SettingsScreen() {
           <VexPressable
             disabled={isSavingAntiLeak}
             onPress={() => handleAntiLeakToggle(!isAntiLeakEnabled)}
-            style={styles.settingRow}
+            style={[styles.settingRow, isAndroidApp && styles.lastRow]}
             hoverStyle={{ backgroundColor: vexTheme.colors.surfaceRaised }}
             accessibilityRole="switch"
             accessibilityState={{ checked: isAntiLeakEnabled, disabled: isSavingAntiLeak }}
             accessibilityLabel="Защита от утечек"
           >
-            <View style={styles.rowIcon}>
-              <Power color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
-            </View>
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>Защита от утечек</Text>
               <Text style={styles.rowDescription}>
@@ -380,20 +358,6 @@ export default function SettingsScreen() {
               />
             </View>
           </VexPressable>
-        </VexSection>
-
-        <VexSection title="Интерфейс">
-          <View style={styles.settingRow}>
-            <View style={styles.rowIcon}>
-              <Languages color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
-            </View>
-            <View style={styles.rowCopy}>
-              <Text style={styles.rowTitle}>Язык</Text>
-              <Text numberOfLines={1} style={styles.rowDescription}>
-                Русский
-              </Text>
-            </View>
-          </View>
         </VexSection>
 
         <VexSection title="Аккаунт и помощь">
@@ -446,16 +410,13 @@ export default function SettingsScreen() {
             hoverStyle={{ backgroundColor: vexTheme.colors.surfaceRaised }}
             title={isAndroidApp ? "Продлить VPN" : "Личный кабинет"}
           >
-            <View style={styles.rowIcon}>
-              <CreditCard color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
-            </View>
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>{isAndroidApp ? "Продлить VPN" : "Личный кабинет"}</Text>
               <Text numberOfLines={2} style={styles.rowDescription}>
                 {isAndroidApp ? "Тарифы и оплата на сайте" : "Подписка и устройства на сайте"}
               </Text>
             </View>
-            <ChevronRight color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
+            <View style={styles.rowChevron} />
           </VexPressable>
           <VexPressable
             accessibilityLabel="Открыть программу тестировщиков на сайте VEX"
@@ -464,12 +425,10 @@ export default function SettingsScreen() {
             style={styles.settingRow}
             title="Аккаунт тестировщика"
           >
-            <View style={styles.rowIcon}><FlaskConical color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} /></View>
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>Аккаунт тестировщика</Text>
-              <Text numberOfLines={2} style={styles.rowDescription}>Тестовые версии и отзывы</Text>
             </View>
-            <ChevronRight color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
+            <View style={styles.rowChevron} />
           </VexPressable>
           <VexPressable
             accessibilityLabel="Открыть поддержку на сайте"
@@ -481,16 +440,10 @@ export default function SettingsScreen() {
             hoverStyle={{ backgroundColor: vexTheme.colors.surfaceRaised }}
             title="Поддержка на сайте"
           >
-            <View style={styles.rowIcon}>
-              <MessageSquare color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
-            </View>
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>Поддержка</Text>
-              <Text numberOfLines={2} style={styles.rowDescription}>
-                На сайте VEX
-              </Text>
             </View>
-            <ChevronRight color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
+            <View style={styles.rowChevron} />
           </VexPressable>
           <VexPressable
             accessibilityRole="button"
@@ -508,44 +461,65 @@ export default function SettingsScreen() {
         </VexSection>
 
         <VexSection title="О приложении">
-          <View style={styles.detailList}>
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>Версия</Text>
-              <Text style={styles.detailValue}>
-                {[versionText, buildText, formatPlatformLabel(appInfo.platform), appInfo.channel].filter(Boolean).join(' · ')}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.infoGrid}>
-            <View style={styles.infoTile}>
-              <ServerCog color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
-              <Text style={styles.infoLabel}>Ядро</Text>
-              <Text style={styles.infoValue}>{appInfo.coreVersion}</Text>
-            </View>
-            <View style={styles.infoTile}>
-              <RefreshCw color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
-              <Text style={styles.infoLabel}>Маршруты</Text>
-              <Text style={styles.infoValue}>
-                {remoteConfig?.routingPolicyVersion || "Нет данных"}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.detailList}>
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>OTA</Text>
-              <Text style={styles.detailValue}>{appInfo.otaLaunch === "emergency" ? "Аварийный запуск" : appInfo.otaLaunch === "embedded" ? "Встроенная версия" : appInfo.otaLaunch === "applied" ? "Применённое обновление" : "Нет данных OTA"}{appInfo.otaRuntimeVersion ? ` · runtime ${appInfo.otaRuntimeVersion}` : ""}</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>API клиент</Text>
-              <Text style={styles.detailValue}>{appInfo.apiClientVersion}</Text>
-            </View>
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>Схема конфигурации</Text>
-              <Text style={styles.detailValue}>
-                {appInfo.configSchemaVersion}
-              </Text>
-            </View>
-          </View>
+          {isAndroidApp ? (
+            <VexPressable
+              testID="settings-details"
+              accessibilityRole="button"
+              accessibilityState={{ expanded: detailsOpen }}
+              onPress={() => setDetailsOpen(open => !open)}
+              style={[styles.settingRow, !detailsOpen && styles.lastRow]}
+              title="Сведения о версии"
+            >
+              <Text style={[styles.rowCopy, styles.rowTitle]}>Версия {versionText}</Text>
+              <ChevronRight style={detailsOpen ? styles.expandedArrow : undefined} color={vexTheme.colors.textSecondary} size={18} />
+            </VexPressable>
+          ) : null}
+          {detailsOpen ? (
+            <>
+              <View style={styles.detailList}>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Язык</Text>
+                  <Text numberOfLines={1} style={styles.rowDescription}>Русский</Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>{isAndroidApp ? "Сборка" : "Версия"}</Text>
+                  <Text style={styles.detailValue}>
+                    {[isAndroidApp ? appInfo.build : versionText, !isAndroidApp && buildText, formatPlatformLabel(appInfo.platform), appInfo.channel].filter(Boolean).join(' · ')}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.infoGrid}>
+                <View style={styles.infoTile}>
+                  <ServerCog color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
+                  <Text style={styles.infoLabel}>Ядро</Text>
+                  <Text style={styles.infoValue}>{appInfo.coreVersion}</Text>
+                </View>
+                <View style={styles.infoTile}>
+                  <RefreshCw color={vexTheme.colors.textSecondary} size={18} strokeWidth={1.75} />
+                  <Text style={styles.infoLabel}>Маршруты</Text>
+                  <Text style={styles.infoValue}>
+                    {remoteConfig?.routingPolicyVersion || "Нет данных"}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.detailList}>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>OTA</Text>
+                  <Text style={styles.detailValue}>{appInfo.otaLaunch === "emergency" ? "Аварийный запуск" : appInfo.otaLaunch === "embedded" ? "Встроенная версия" : appInfo.otaLaunch === "applied" ? "Применённое обновление" : "Нет данных OTA"}{appInfo.otaRuntimeVersion ? ` · runtime ${appInfo.otaRuntimeVersion}` : ""}</Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>API клиент</Text>
+                  <Text style={styles.detailValue}>{appInfo.apiClientVersion}</Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Схема конфигурации</Text>
+                  <Text style={styles.detailValue}>
+                    {appInfo.configSchemaVersion}
+                  </Text>
+                </View>
+              </View>
+            </>
+          ) : null}
         </VexSection>
 
       </ScrollView>
@@ -575,6 +549,22 @@ function SettingsNativeSwitch({
   testID,
   value,
 }: SettingsNativeSwitchProps) {
+  if (Platform.OS === 'android') {
+    // The full row owns the accessible action and touch target.
+    return (
+      <Switch
+        accessibilityLabel={accessibilityLabel}
+        importantForAccessibility="no"
+        disabled={disabled}
+        onValueChange={onValueChange}
+        testID={testID}
+        value={value}
+        trackColor={{ false: vexTheme.colors.lineStrong, true: vexTheme.colors.accent }}
+        thumbColor={value ? vexTheme.colors.accentInk : vexTheme.colors.textSecondary}
+        style={styles.nativeSwitchHost}
+      />
+    );
+  }
   return (
     <Host
       accessibilityLabel={accessibilityLabel}
@@ -600,7 +590,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    gap: 24,
+    gap: 18,
     paddingBottom: 32,
   },
   screenHeader: {
@@ -659,21 +649,23 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginTop: 4,
   },
+  expandedArrow: { transform: [{ rotate: "90deg" }] },
+  rowChevron: {
+    width: 8, height: 8, marginHorizontal: 5,
+    borderTopWidth: 1.5, borderRightWidth: 1.5,
+    borderColor: vexTheme.colors.textSecondary,
+    transform: [{ rotate: "45deg" }],
+  },
+  lastRow: { borderBottomWidth: 0 },
   settingRow: {
     alignItems: "center",
     borderBottomColor: vexTheme.colors.line,
     borderBottomWidth: 1,
     flexDirection: "row",
     gap: 12,
-    minHeight: 68,
+    minHeight: 56,
     paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  rowIcon: {
-    alignItems: "center",
-    height: 36,
-    justifyContent: "center",
-    width: 36,
+    paddingVertical: 10,
   },
   rowCopy: {
     flex: 1,
@@ -748,10 +740,6 @@ const styles = StyleSheet.create({
   },
   signOutButton: {
     alignItems: "center",
-    backgroundColor: vexTheme.colors.surface,
-    borderColor: vexTheme.colors.line,
-    borderTopColor: vexTheme.colors.line,
-    borderTopWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     gap: 12,
     justifyContent: "center",

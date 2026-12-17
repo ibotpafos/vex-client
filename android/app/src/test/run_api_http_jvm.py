@@ -32,9 +32,11 @@ def main():
     source = ROOT / "android/app/src"
     files = [source / "main/java/com/vexguard/app/vpn" / name for name in ["ApiRecoveryPolicy.kt", "ApiHttpSafety.kt"]]
     files += [source / "test/java/com/vexguard/app/vpn" / name for name in ["ApiRecoveryPolicyTest.kt", "ApiHttpSafetyTest.kt"]]
+    files += [source / "main/java/com/vexguard/app/vpn/ApkTransfer.kt",
+              source / "test/java/com/vexguard/app/vpn/ApkTransferTest.kt"]
     with tempfile.TemporaryDirectory(prefix="api-http-jvm-", dir="/Volumes/D/tmp" if Path("/Volumes/D/tmp").is_dir() else None) as temp:
         subprocess.run([JAVA, "-Xmx256m", "-cp", os.pathsep.join(compiler), "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler", "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-classpath", os.pathsep.join(deps), "-d", temp, *map(str, files)], check=True, timeout=45)
-        subprocess.run([JAVA, "-Xmx128m", "-cp", os.pathsep.join([temp, *deps]), "org.junit.runner.JUnitCore", "com.vexguard.app.vpn.ApiRecoveryPolicyTest", "com.vexguard.app.vpn.ApiHttpSafetyTest"], check=True, timeout=45)
+        subprocess.run([JAVA, "-Xmx256m", "-cp", os.pathsep.join([temp, *deps]), "org.junit.runner.JUnitCore", "com.vexguard.app.vpn.ApiRecoveryPolicyTest", "com.vexguard.app.vpn.ApiHttpSafetyTest", "com.vexguard.app.vpn.ApkTransferTest"], check=True, timeout=45)
     module = (source / "main/java/com/vexguard/app/vpn/VexVpnModule.kt").read_text()
     transport = (source / "main/java/com/vexguard/app/vpn/ApiRecoveryTransport.kt").read_text()
     assert '(super.getConstants() ?: emptyMap()).toMutableMap()' in module

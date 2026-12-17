@@ -67,6 +67,47 @@ function settings(supportsVless,transport='auto',unavailableTransportMessage=nul
   const module=loadModule('src/screens/settings-screen.tsx',{'react/jsx-runtime':require('react/jsx-runtime')},{},bindings);
   return nodes(module.default());
 }
+test('Android section dividers stop before the rounded bottom edge',()=>{
+  for(const supports of [true,false]){
+    const tree=settings(supports);
+    for (const id of ['settings-details',supports?'settings-protocol-vless':'settings-protocol-amneziawg']){
+      const style=tree.find(n=>n.props.testID===id).props.style;
+      assert.equal(Object.assign({},...[style].flat()).borderBottomWidth,0);
+    }
+  }
+});
+
+test('Android keeps the short settings list attached during the first swipe',()=>{
+  const tree=settings(false);
+  assert.equal(tree.find(n=>n.type==='ScrollView').props.removeClippedSubviews,false);
+  assert.ok(tree.some(n=>n.props.title==='О приложении'));
+});
+
+test('settings defer technical details and group connection controls', () => {
+  let expanded=false;
+  const render=()=>{
+    let first=true;
+    return settings(false,'auto',null,{React:{...React,useCallback:f=>f,useState:value=>{
+      if (!first) return [value,()=>{}];
+      first=false;
+      return [expanded,update=>{expanded=update(expanded)}];
+    }}});
+  };
+  const tree=render();
+  const details=tree.find(n=>n.props?.testID==='settings-details');
+  assert.equal(details?.props.accessibilityState.expanded,false);
+  assert.ok(!tree.some(n=>n.props?.children==='OTA'));
+  const connection=tree.find(n=>n.props?.title==='Подключение');
+  assert.ok(nodes(connection).some(n=>n.props?.children==='Постоянная VPN'));
+  details.props.onPress();
+  const open=render();
+  assert.ok(open.some(n=>n.props?.children==='OTA'));
+  const collapse=open.find(n=>n.props?.testID==='settings-details');
+  assert.equal(collapse.props.accessibilityState.expanded,true);
+  collapse.props.onPress();
+  assert.ok(!render().some(n=>n.props?.children==='OTA'));
+});
+
 test('real settings remove the VLESS control and VLESS routing hint, then bring the control back', () => {
   for (const available of [false,true,false]) {
     const tree=settings(available);

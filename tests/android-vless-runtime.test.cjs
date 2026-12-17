@@ -220,7 +220,7 @@ test('API VLESS admission rejects cross-owner, inactive and mismatched bindings'
   await assert.rejects(apiHarness({reply:{...response(),device_id:'other'}}).run(),/VLESS-профиль/);
 });
 
-function connectionFlowHarness({cancelOnRead=false}={}) {
+function connectionFlowHarness({cancelOnRead=false,overrides={}}={}) {
   let cancelled=false,reads=0;const calls=[];
   const fallback=pure('connectionFallback');
   const hook=raw('src/vpn/useVpnConnectionFlow.ts','useVpnConnectionFlow',{
@@ -239,9 +239,26 @@ function connectionFlowHarness({cancelOnRead=false}={}) {
     cachedConnectAttemptTimeoutMs:10000,connectAttemptTimeoutMs:25000,connectDiagnosticsPrepareTimeoutMs:400,
     isUnverifiedProfileSource:profile=>profile.source==='local'||profile.hotProfileUsed===true,
     waitForVerifiedVpnConnection,scheduleVpnVerificationTimeout,withLastSuccessfulEndpoint:profile=>profile,isVpnTransportFallbackError:fallback.isVpnTransportFallbackError,
+    ...overrides,
   });
   return {calls,flow:hook({supportsVless:true,availableLocations:[{id:'de',availability:'available',status:'active',healthyNodes:1,capabilities:['vless-xhttp-v1']}],isCurrentSessionOperation:()=>!cancelled,antiLeakEnabled:true,session:{accessToken:'token',user:{id:'owner'}}})};
 }
+
+test('Android reads the status while waiting for app selection but cannot connect without it',async()=>{
+  let release,reads=0;
+  const h=connectionFlowHarness({overrides:{
+    getVpnApplicationSelection:()=>new Promise(resolve=>{release=resolve;}),
+    getVpnStatus:async()=>++reads===1?{state:'disconnected'}:
+      {state:'connected',transport:'vless',connectionId,verificationEpochMillis:Date.now(),verified:true},
+  }});
+  const pending=h.flow.connectProfileWithEndpointFallback(vlessProfile());
+  await Promise.resolve();
+  assert.equal(reads,1);
+  assert.deepEqual(h.calls,[]);
+  release({mode:'selected',packageNames:['fixture.app']});
+  await pending;
+  assert.equal(h.calls[0].transport,'vless');
+});
 
 test('the actual connection flow bypasses AWG routes and verifies the VLESS attempt',async()=>{
   const h=connectionFlowHarness();

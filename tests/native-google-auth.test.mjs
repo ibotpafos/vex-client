@@ -65,11 +65,32 @@ const { stripTypeScriptTypes } = await import('node:module');
 const { validatedApiBaseUrl } = await import('../src/api/config.ts');
 const tree = ts.createSourceFile('screen.tsx', screen, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let callback;
+let googleCallback;
 function visit(node) {
+  if (ts.isVariableDeclaration(node) && node.name.getText(tree) === 'handleGoogleSignIn') googleCallback = node.initializer.arguments[0];
   if (ts.isVariableDeclaration(node) && node.name.getText(tree) === 'handleWebAuthStart') callback = node.initializer.arguments[0];
   ts.forEachChild(node, visit);
 }
 visit(tree);
+assert.ok(googleCallback);
+for (const [OS, applicationId, expected] of [
+  ['android', 'com.vexguard.app.dev', 'google'],
+  ['android', 'com.vexguard.app.loginqa', 'google'],
+  ['android', 'com.vexguard.app', 'native'],
+  ['ios', 'com.vexguard.app', 'google'],
+]) {
+  const calls = [];
+  const deps = {
+    Platform: { OS }, Application: { applicationId }, authSubmitInFlight: { current: false },
+    setIsAuthBusy() {}, setAuthError() {}, setAuthNotice() {}, playLightImpactHaptic() {},
+    handleWebAuthStart: async provider => calls.push(provider),
+    signInWithGoogleAndroid: async () => { calls.push('native'); throw cancelled; },
+    isGoogleSignInCancelled,
+  };
+  const handler = new Function(...Object.keys(deps), 'return (' + stripTypeScriptTypes(googleCallback.getText(tree)) + ');')(...Object.values(deps));
+  await handler();
+  assert.deepEqual(calls, [expected], OS + ' ' + applicationId);
+}
 assert.ok(callback, 'actual web-auth callback must be found');
 for (const baseUrl of ['relative/path', 'https://user:fixture@example.invalid', 'https://example.invalid?other', 'https://example.invalid#fragment', 'http://[invalid']) {
   const effects = { nonce: 0, writes: 0, device: 0, browser: 0 };

@@ -1,6 +1,7 @@
 import { vexTheme } from "@/ui/vex-theme";
 import React from "react";
 import { Platform } from "react-native";
+import { ServerPickerModal as AndroidServerPickerSheet } from "./server-picker-panel";
 import {
   BottomSheet,
   Column,
@@ -9,9 +10,7 @@ import {
 } from "@expo/ui";
 import {
   ListItem as ComposeListItem,
-  ModalBottomSheet,
   Text as ComposeText,
-  type ModalBottomSheetRef,
 } from "@expo/ui/jetpack-compose";
 import { clickable, testID as composeTestID } from "@expo/ui/jetpack-compose/modifiers";
 import type { VpnLocation } from "@/api/vexApi";
@@ -69,40 +68,6 @@ export const ServerPickerModal = React.memo(function ServerPickerModal({
   );
 });
 
-function AndroidServerPickerSheet({ visible, ...props }: ServerPickerContentProps & { visible: boolean }) {
-  const sheetRef = React.useRef<ModalBottomSheetRef>(null);
-  const [isMounted, setIsMounted] = React.useState(visible);
-
-  React.useEffect(() => {
-    if (visible) {
-      setIsMounted(true);
-      return;
-    }
-    sheetRef.current?.hide().finally(() => setIsMounted(false));
-  }, [visible]);
-
-  if (!isMounted) {
-    return null;
-  }
-
-  return (
-    <Host colorScheme="dark" seedColor={vexTheme.colors.accent} style={styles.androidSheetHost} pointerEvents="none">
-      <ModalBottomSheet
-        containerColor={vexTheme.colors.background}
-        contentColor={vexTheme.colors.text}
-        onDismissRequest={() => {
-          setIsMounted(false);
-          props.onClose();
-        }}
-        ref={sheetRef}
-        showDragHandle
-        skipPartiallyExpanded
-      >
-        <ServerPickerBody {...props} />
-      </ModalBottomSheet>
-    </Host>
-  );
-}
 
 type ServerPickerContentProps = Omit<ServerPickerModalProps, "visible">;
 
@@ -130,7 +95,7 @@ function ServerPickerBody({
   const [expandedCountryCode, setExpandedCountryCode] = React.useState<string | null>(null);
 
   return (
-    <Column spacing={4} style={styles.content} testID="server-picker-sheet">
+    <Column spacing={10} style={styles.content} testID="server-picker-sheet">
       <UniversalText textStyle={styles.title}>Серверы</UniversalText>
       <UniversalText textStyle={styles.subtitle}>
         Автовыбор или выбор по стране
@@ -234,7 +199,7 @@ function ServerPickerRow({
 }) {
   return (
     <ComposeListItem
-      colors={styles.rowColors}
+      colors={trailing?.startsWith("✓") ? styles.selectedRowColors : styles.rowColors}
       modifiers={[composeTestID(testID), ...(onPress ? [clickable(onPress)] : [])]}
       shadowElevation={0}
       tonalElevation={0}
@@ -250,14 +215,11 @@ function ServerPickerRow({
 }
 
 const styles = {
-  androidSheetHost: {
-    position: "absolute" as const,
-  },
   content: {
     backgroundColor: vexTheme.colors.background,
     paddingBottom: 8,
     paddingHorizontal: 20,
-    paddingTop: 20,
+    paddingTop: 8,
   },
   countryCard: {
     borderRadius: 16,
@@ -279,6 +241,13 @@ const styles = {
     leadingContentColor: vexTheme.colors.textSecondary,
     supportingContentColor: vexTheme.colors.textSecondary,
     trailingContentColor: vexTheme.colors.textSecondary,
+  },
+  selectedRowColors: {
+    containerColor: "#133037",
+    contentColor: vexTheme.colors.text,
+    leadingContentColor: vexTheme.colors.accent,
+    supportingContentColor: vexTheme.colors.textSecondary,
+    trailingContentColor: vexTheme.colors.accent,
   },
   subtitle: {
     color: vexTheme.colors.textSecondary,

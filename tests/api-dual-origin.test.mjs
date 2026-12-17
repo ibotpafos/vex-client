@@ -5,25 +5,25 @@ import fs from 'node:fs';
 import { client, settle, ok, failure, primary, fallback } from './helpers/dual-origin-client.mjs';
 
 for (const path of ['/v1/billing/entitlement', '/v1/vpn/profile?device_id=fixture', '/v1/auth/me']) {
-  test(`pre-VPN read fails over after network failure: ${path}`, async () => {
+  test(`pre-VPN read retries on the same host after network failure: ${path}`, async () => {
     const calls = [];
     const api = client(async (url, init) => {
       calls.push([url, init]);
-      if (url.startsWith(primary)) throw new TypeError('Network request failed');
+      if (calls.length===1) throw new TypeError('Network request failed');
       return ok('authorized server result');
     });
     assert.equal(await api.rawRequest(path, {accessToken: 'fixture'}), 'authorized server result');
-    assert.deepEqual(calls.map(([url]) => url), [primary + path, fallback + path]);
+    assert.deepEqual(calls.map(([url]) => url), [primary + path, primary + path]);
     for (const [,init] of calls) { assert.equal(init.headers.Authorization, 'Bearer fixture'); assert.equal(init.redirect, 'error'); assert.equal(init.credentials, 'omit'); }
   });
 }
 
-test('stalled primary is cancelled; fallback and later primary recovery are deterministic', async t => {
+test('stalled primary is cancelled; retry and later API recovery are deterministic', async t => {
   t.mock.timers.enable({apis:['setTimeout','Date'], now:0});
   const calls = []; let primaryHealthy = false;
   const api = client(async (url, init) => {
     calls.push([url, init.signal]);
-    if (url.startsWith(primary) && !primaryHealthy) return new Promise(() => {});
+    if (calls.length===1 && !primaryHealthy) return new Promise(() => {});
     return ok();
   });
   const first = api.rawRequest('/v1/vpn/profile', {timeout:1000});
@@ -31,7 +31,7 @@ test('stalled primary is cancelled; fallback and later primary recovery are dete
   t.mock.timers.tick(1); await settle(); assert.equal(await first,'ok');
   assert.equal(calls[0][1].aborted,true);
   primaryHealthy = true; assert.equal(await api.rawRequest('/v1/vpn/profile'),'ok');
-  assert.deepEqual(calls.map(([url]) => url), [primary, fallback, primary].map(origin => origin+'/v1/vpn/profile'));
+  assert.deepEqual(calls.map(([url]) => url), [primary, primary, primary].map(origin => origin+'/v1/vpn/profile'));
 });
 
 test('all attempts and ignored aborts share one whole deadline', async t => {
@@ -98,12 +98,12 @@ test('native requests use Expo Fetch with redirect rejection and no cookies, nev
   }
 });
 
-test('Expo native DNS failure fails over; redirect exceptions never do',async()=>{
+test('Expo native DNS failure retries on the same host; redirect exceptions never do',async()=>{
   for(const platform of ['android','ios']) {
     const calls=[];
     const api=client(()=>assert.fail('RN Fetch'),{platform,expoFetch:async(url)=>{calls.push(url);if(calls.length===1)throw new Error('fetch failed: native DNS unavailable');return ok();}});
     assert.equal(await api.rawRequest('/v1/vpn/profile',{accessToken:'fixture'}),'ok');
-    assert.deepEqual(calls,[primary,fallback].map(origin=>origin+'/v1/vpn/profile'));
+    assert.deepEqual(calls,[primary,primary].map(origin=>origin+'/v1/vpn/profile'));
     let count=0;
     const redirect=client(()=>assert.fail('RN Fetch'),{platform,expoFetch:async()=>{count++;throw new Error('fetch failed: Redirect is not allowed');}});
     await assert.rejects(redirect.rawRequest('/v1/vpn/profile',{accessToken:'fixture'}),e=>e.code==='unsafe_redirect');assert.equal(count,1);
@@ -132,10 +132,10 @@ test('API roots cannot expand artifact trust; canonical signed downloads stay va
 
 for(const path of ['/v1/auth/login','/v1/devices/register'])test(`cold mutation selects reserve safely before its only send: ${path}`,async()=>{
   const calls=[];
-  const api=client(async(url,init)=>{calls.push([url,init]);if(url.startsWith(primary))throw new TypeError('Network request failed');return ok();});
+  const api=client(async(url,init)=>{calls.push([url,init]);if(calls.length===1)throw new TypeError('Network request failed');return ok();});
   const body={password:'fixture',public_key:'fixture'};
   assert.equal(await api.rawRequest(path,{method:'POST',accessToken:'fixture-token',idempotencyKey:'fixture-key',headers:{'X-Private':'fixture'},body}),'ok');
-  assert.deepEqual(calls.map(([url,init])=>[url,init.method]),[[primary+'/v1/billing/plans','GET'],[fallback+'/v1/billing/plans','GET'],[fallback+path,'POST']]);
+  assert.deepEqual(calls.map(([url,init])=>[url,init.method]),[[primary+'/v1/billing/plans','GET'],[primary+'/v1/billing/plans','GET'],[primary+path,'POST']]);
   for(const [,probe] of calls.slice(0,2)){assert.deepEqual(probe.headers,{Accept:'application/json'});assert.equal(probe.body,undefined);}
   const sent=calls[2][1];assert.equal(sent.body,JSON.stringify(body));assert.equal(sent.headers.Authorization,'Bearer fixture-token');assert.equal(sent.headers['Idempotency-Key'],'fixture-key');assert.equal(sent.headers['X-Private'],'fixture');
 });
@@ -149,7 +149,7 @@ for(const status of [401,403,429,503])test(`mutation probe HTTP ${status} never 
 test('mutation probe and single send share one deadline, including primary timeout and ignored abort',async t=>{
   t.mock.timers.enable({apis:['setTimeout','Date'],now:0});
   const calls=[];
-  const api=client(async(url,init)=>{calls.push([url,init]);if(url.startsWith(primary)||init.method==='POST')return new Promise(()=>{});return ok();});
+  const api=client(async(url,init)=>{calls.push([url,init]);if(calls.length===1||init.method==='POST')return new Promise(()=>{});return ok();});
   const result=assert.rejects(api.rawRequest('/v1/devices/register',{method:'POST',timeout:1200,idempotencyKey:'fixture',body:{}}),e=>e.code==='request_timeout');
   await settle();t.mock.timers.tick(400);await settle();assert.equal(calls.length,3);assert.equal(calls[0][1].signal.aborted,true);
   t.mock.timers.tick(800);await settle();await result;t.mock.timers.tick(10000);await settle();assert.equal(calls.filter(([,init])=>init.method==='POST').length,1);
@@ -179,10 +179,10 @@ test('revocation and account/traffic limits are returned verbatim without altern
 
 test('mutation primary recovery is re-probed on every operation without replay',async()=>{
   let healthy=false;const calls=[];
-  const api=client(async(url,init)=>{calls.push([url,init.method]);if(!healthy&&url.startsWith(primary))throw new TypeError('Network request failed');return ok();});
+  const api=client(async(url,init)=>{calls.push([url,init.method]);if(!healthy&&calls.length===1)throw new TypeError('Network request failed');return ok();});
   await api.rawRequest('/v1/auth/login',{method:'POST',body:{password:'fixture'}});healthy=true;
   await api.rawRequest('/v1/devices/register',{method:'POST',idempotencyKey:'fixture',body:{}});
-  assert.deepEqual(calls.filter(([,method])=>method==='POST'),[[fallback+'/v1/auth/login','POST'],[primary+'/v1/devices/register','POST']]);
+  assert.deepEqual(calls.filter(([,method])=>method==='POST'),[[primary+'/v1/auth/login','POST'],[primary+'/v1/devices/register','POST']]);
 });
 
 test('manual installer keeps canonical artifact trust independently of API env (mocked download/install only)',async()=>{
@@ -207,12 +207,12 @@ test('Android cold login probes without credentials then sends only through no-r
   const native={apiMutationNoReplay:true,requestApiMutation:async(...args)=>{mutations.push(args);return {status:200,body:'logged in',headers:{}};},cancelApiMutation(){}};
   const api=client(()=>assert.fail('global Fetch'),{platform:'android',native,expoFetch:async(url,init)=>{
     probes.push([url,init]);assert.equal(init.method,'GET');assert.deepEqual(init.headers,{Accept:'application/json'});
-    if(url.startsWith(primary))throw new Error('fetch failed: unable to resolve host');return ok();
+    if(probes.length===1)throw new Error('fetch failed: unable to resolve host');return ok();
   }});
   assert.equal(await api.rawRequest('/v1/auth/login',{method:'POST',accessToken:'fixture-token',idempotencyKey:'fixture-key',body:{password:'fixture'}}),'logged in');
   assert.equal(probes.length,2);assert.equal(mutations.length,1);
   const [,url,method,headers,body,deadline]=mutations[0];
-  assert.equal(url,fallback+'/v1/auth/login');assert.equal(method,'POST');assert.equal(body,'{"password":"fixture"}');assert.equal(headers.Authorization,'Bearer fixture-token');assert.equal(headers['Idempotency-Key'],'fixture-key');assert.ok(deadline>Date.now());
+  assert.equal(url,primary+'/v1/auth/login');assert.equal(method,'POST');assert.equal(body,'{"password":"fixture"}');assert.equal(headers.Authorization,'Bearer fixture-token');assert.equal(headers['Idempotency-Key'],'fixture-key');assert.ok(deadline>Date.now());
 });
 
 test('Android mutation native failure never falls back to Expo or replays on another origin',async()=>{
@@ -331,7 +331,7 @@ test('all fixed first-party aliases retain primary-first HTTPS routing', () => {
   for (const value of ['https://vexguard.app', 'https://www.vexguard.app', primary, fallback]) {
     for (const key of ['EXPO_PUBLIC_VEX_API_BASE_URL', 'EXPO_PUBLIC_VEX_API_ORIGIN']) {
       const config = realSourceLoader({ env: { [key]: value + '///' } })('@/api/config');
-      assert.deepEqual(config.apiOrigins, [primary, fallback]);
+      assert.deepEqual(config.apiOrigins, [primary]);
       assert.equal(config.vexApiBaseUrl, 'https://vexguard.app');
       assert.equal(config.realtimeApiBaseUrl, 'https://vexguard.app');
       assert.equal(config.trustedUpdateBaseUrl, 'https://vexguard.app');

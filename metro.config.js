@@ -10,6 +10,7 @@ config.transformer.inlineRequires = true;
 config.transformer.maxWorkers = Math.max(1, Math.floor(require('os').cpus().length * 0.8));
 config.resolver.useWatchman = false;
 config.fileMapCacheDirectory = __dirname + "/.metro-file-map-cache";
+require("node:fs").mkdirSync(config.fileMapCacheDirectory, { recursive: true });
 
 // Production minification: tighter dead-code elimination and smaller bundle.
 if (process.env.NODE_ENV === 'production') {

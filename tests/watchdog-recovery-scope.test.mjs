@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {stripTypeScriptTypes} from 'node:module';
 import test from 'node:test';
 import {recoverVpnConnection} from '../src/vpn/connectionRecovery.ts';
+import {assessNativeTunnelHealth, localStatusHealthReasons} from '../src/vpn/nativeTunnelHealth.ts';
 import {SessionOperationSupersededError} from '../src/vpn/sessionOperation.ts';
 
 const source=stripTypeScriptTypes(fs.readFileSync(process.env.VEX_WATCHDOG_SOURCE || 'src/vpn/useNativeVpnWatchdog.ts','utf8'))
@@ -13,9 +14,9 @@ const parentSource=stripTypeScriptTypes(fs.readFileSync('src/vpn/useVpnConnectio
 const protectionCallback=parentSource.match(/const protectFailedNativeWatchdogRecovery = useCallback\(([\s\S]*?), \[antiLeakEnabled\]\)/)?.[1];
 assert.ok(protectionCallback, 'Use the actual parent recovery teardown callback');
 
-for(const stage of ['catalog','callbacks','profile','background','new-intent','new-account','new-location','failed-target','persist-rejected','anti-leak-off']) {
+for(const stage of ['fresh-during-probe','failed-during-probe','catalog','callbacks','profile','background','new-intent','new-account','new-location','failed-target','persist-rejected','anti-leak-off']) {
   test(`a native failover cannot lose its owner during ${stage}`,async()=>{
-    let cursor=0,deps,cleanup,interval,generation=0,accountCurrent=true,release;
+    let cursor=0,deps,cleanup,generation=0,accountCurrent=true,release;
     const slots=[],ui=[],persist=[],cache=[],telemetry=[],operation={current:false};
     const nativeGate=new Promise(r=>release=r);
     let nativeLocation='nl';
@@ -23,11 +24,13 @@ for(const stage of ['catalog','callbacks','profile','background','new-intent','n
     const stubs={useRef:v=>{const i=cursor++;return slots[i]??(slots[i]={current:v});},
       useCallback:(fn,ds)=>{const i=cursor++;if(!slots[i]||!equal(slots[i].deps,ds))slots[i]={value:fn,deps:ds};return slots[i].value;},
       useEffect:(fn,ds)=>{if(!equal(deps,ds)){cleanup?.();deps=ds;cleanup=fn();}},
-      setInterval:fn=>{interval=fn;return 0;},clearInterval:()=>{},Platform:{OS:'android'},errorMessage:String,
+      setInterval:()=>0,clearInterval:()=>{},Platform:{OS:'android'},errorMessage:String,
       SessionOperationSupersededError,recoverVpnConnection,
       dynamicRouteRuntime:{recordActiveFailure:()=>null},routeTransport:()=>'',vpnTransportTelemetry:()=>({}),
       assessNativeTunnelHealth:()=>({healthy:false,reasons:['stale']}),assessVpnAutopilotIssue:()=>({sample:{}}),
       initialRecoveryBackoffState:()=>({}),recoveryAttemptAllowed:()=>true,resetRecoveryBackoff:()=>({}),recordRecoveryFailure:()=>({})};
+    const duringProbe=stage.endsWith('-during-probe');
+    if(duringProbe)Object.assign(stubs,{assessNativeTunnelHealth,localStatusHealthReasons,vpnUnexpectedDisconnectTelemetry:()=>null});
     const hook=new Function(...Object.keys(stubs),source+';return useNativeVpnWatchdog;')(...Object.values(stubs));
     const input={enabled:true,sessionAccessToken:'fixture',activeDeviceId:'fixture',activeLocationId:'nl',activeProfile:profile('nl'),
       availableLocations:['nl','de'].map(id=>({id,availability:'available',status:'healthy',healthyNodes:1,latencyMs:1})),
@@ -47,7 +50,28 @@ for(const stage of ['catalog','callbacks','profile','background','new-intent','n
         async ({releaseAntiLeak})=>{nativeLocation=releaseAntiLeak?'direct':'blocked';},stage!=='anti-leak-off'),
       onRecoverySucceeded:(p,s,id)=>ui.push(id),onRecoveryFailed:()=>ui.push('failed'),reportConnect:()=>{},
       submitDiagnostics:async(reason,status,samples)=>telemetry.push({reason,status,samples})};
-    const render=value=>{cursor=0;hook(value);};render(input);
+    let watchdog,probes=0;
+    if(duringProbe){
+      input.staleHandshakeSeconds=60;
+      input.fetchDeviceUsage=async()=>[{deviceId:'fixture',secondsSinceHandshake:180}];
+      input.probeHealth=async()=>{
+        probes++;
+        const fresh=stage==='fresh-during-probe';
+        watchdog.recordNativeStatus({state:'connected'},{state:'connected',latestHandshakeEpochMillis:Date.now(),
+          dataPlaneVerified:fresh,verificationReason:fresh?undefined:'dns_failed'});
+        return {httpsOk:false};
+      };
+    }
+    const render=value=>{cursor=0;watchdog=hook(value);};render(input);
+    if(stage==='fresh-during-probe'){
+      await tick();
+      assert.equal(probes,1);
+      assert.equal(generation,0,'a recovered tunnel must not be restarted by the stale sample');
+      assert.equal(nativeLocation,'nl');
+      assert.equal(operation.current,false);
+      assert.deepEqual(telemetry,[]);
+      cleanup?.();return;
+    }
     for(let i=0;i<30&&nativeLocation!=='de';i++)await tick();
     assert.equal(nativeLocation,'de');assert.equal(operation.current,true);
     if(stage==='catalog')render({...input,availableLocations:[...input.availableLocations]});

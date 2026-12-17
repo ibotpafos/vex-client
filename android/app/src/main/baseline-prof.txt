@@ -1,0 +1,13 @@
+# Startup and settings paths observed in the Mi A1 ART profile.
+Lcom/vexguard/app/MainApplication;
+HSLcom/vexguard/app/MainApplication;-><init>()V
+HSLcom/vexguard/app/MainApplication;->onCreate()V
+HSLcom/vexguard/app/MainApplication;->getReactHost()Lcom/facebook/react/ReactHost;
+Lcom/vexguard/app/MainActivity;
+HSLcom/vexguard/app/MainActivity;-><init>()V
+HSLcom/vexguard/app/MainActivity;->onCreate(Landroid/os/Bundle;)V
+Lcom/vexguard/app/vpn/VexVpnModule;
+HSLcom/vexguard/app/vpn/VexVpnModule;->getName()Ljava/lang/String;
+HPLcom/vexguard/app/vpn/VexVpnModule;->currentVpnStatus(Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+HPLcom/facebook/react/views/scroll/ReactScrollViewManager;->createViewInstance(Lcom/facebook/react/uimanager/ThemedReactContext;)Lcom/facebook/react/views/scroll/ReactScrollView;
+PLcom/facebook/react/views/switchview/ReactSwitchManager;->createViewInstance(Lcom/facebook/react/uimanager/ThemedReactContext;)Lcom/facebook/react/views/switchview/ReactSwitch;

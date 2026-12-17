@@ -30,7 +30,7 @@ func fakeTableForPlatform(platform string) *fakeTable {
 // This allowlist does not select policy download origins or signing trust.
 func controlDomain(name string) bool {
 	switch name {
-	case "vexguard.app", "www.vexguard.app", "api.vexguard.app", "api2.vexguard.app":
+	case "vexguard.app", "www.vexguard.app", "api.vexguard.app":
 		return true
 	default:
 		return false

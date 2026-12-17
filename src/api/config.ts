@@ -1,7 +1,9 @@
 import { ApiRequestError } from './error';
 
 /** Fixed trust roots. API routing must never expand update or website trust. */
-export const productionApiOrigins = ['https://api.vexguard.app', 'https://api2.vexguard.app'] as const;
+export const productionApiOrigins = ['https://api.vexguard.app'] as const;
+// Older builds may still supply the retired name as a configuration value.
+export const apiConfigAliases: readonly string[] = [...productionApiOrigins, 'https://api2.vexguard.app'];
 export const canonicalWebsiteOrigin = 'https://vexguard.app';
 export const trustedUpdateBaseUrl = canonicalWebsiteOrigin;
 
@@ -10,7 +12,7 @@ export function trimTrailingSlash(value: string): string {
 }
 
 export function resolveApiOrigins(configured?: string): readonly string[] {
-  if (!configured || [canonicalWebsiteOrigin, 'https://www.vexguard.app', ...productionApiOrigins].includes(configured.replace(/\/+$/, ''))) {
+  if (!configured || [canonicalWebsiteOrigin, 'https://www.vexguard.app', ...apiConfigAliases].includes(configured.replace(/\/+$/, ''))) {
     return productionApiOrigins;
   }
   let url: URL;
@@ -47,11 +49,12 @@ const legacyApiBase = process.env.EXPO_PUBLIC_VEX_API_BASE_URL;
 
 // Validate the legacy override even when another origin is configured.
 const legacyApiOrigins = resolveApiOrigins(legacyApiBase);
-const configuredApiBase = legacyApiOrigins.length === 1
+const configuredApiBase = legacyApiOrigins !== productionApiOrigins
   ? legacyApiBase : process.env.EXPO_PUBLIC_VEX_API_ORIGIN || legacyApiBase;
 // Invalid configuration must never reroute local credentials to production.
 export const apiOrigins = resolveApiOrigins(configuredApiBase);
-const localApiBase = apiOrigins.length === 1 ? new URL(configuredApiBase!) : undefined;
+export const isLocalApi = apiOrigins !== productionApiOrigins;
+const localApiBase = isLocalApi ? new URL(configuredApiBase!) : undefined;
 // API overrides never change website callbacks or relative artifact trust.
 export const vexApiBaseUrl = canonicalWebsiteOrigin;
 // SSE keeps legacy production routing, while local development must stay on its proxy.

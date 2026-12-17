@@ -2,7 +2,7 @@ import { ServiceNotice } from "@/components/service-notice";
 import { StatusBar } from 'expo-status-bar';
 import { router, useFocusEffect } from 'expo-router';
 import React, { useState, useTransition } from 'react';
-import { Platform, ScrollView, Text, View } from 'react-native';
+import { BackHandler, Platform, ScrollView, Text, View } from 'react-native';
 
 import type { VpnLocation } from '@/api/vexApi';
 import { LocationHomeHero } from '@/components/location-home-hero';
@@ -35,7 +35,6 @@ export const HomeScreen = React.memo(function HomeScreen() {
     serverSelectionMode,
     selectedLocationId,
     connectionPhase,
-    pulseProgress,
     activeProfile,
     selectedLocation,
     selectedLatencyText,
@@ -59,6 +58,14 @@ export const HomeScreen = React.memo(function HomeScreen() {
     void refreshVpnPreferences().catch(() => undefined);
   }, [refreshVpnPreferences]));
   const [isServerPickerVisible, setIsServerPickerVisible] = useState(false);
+  useFocusEffect(React.useCallback(() => {
+    if (Platform.OS !== 'android' || !isServerPickerVisible) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setIsServerPickerVisible(false);
+      return true;
+    });
+    return () => back.remove();
+  }, [isServerPickerVisible]));
   const [serverPickerSnapshot, setServerPickerSnapshot] = useState<{
     latencyText: string;
     locations: VpnLocation[];
@@ -87,7 +94,7 @@ export const HomeScreen = React.memo(function HomeScreen() {
           <Text style={styles.centerStateText}>Загружаем VEX</Text>
         </View>
       ) : (
-        <HomeBody>
+        <HomeBody covered={isServerPickerVisible}>
         <LocationHomeHero
           accountTierLabel={accountTierLabel ?? undefined}
           connectionPhase={connectionPhase}
@@ -100,7 +107,12 @@ export const HomeScreen = React.memo(function HomeScreen() {
           )}
           latencyText={selectedLatencyText}
           location={selectedLocation}
-          protocolLabel={Platform.OS === 'android' && areVpnPreferencesHydrated && transport !== 'auto' ? (transport === 'vless' ? 'VLESS' : 'AWG') : undefined}
+          activeProtocol={Platform.OS === 'android' && connectionPhase === 'connected'
+            ? vpnStatus.transport === 'vless' ? 'VLESS' : 'AmneziaWG'
+            : undefined}
+          protocolLabel={Platform.OS === 'android' && areVpnPreferencesHydrated
+            ? transport === 'auto' ? (connectionPhase === 'connected' ? undefined : 'Авто') : transport === 'vless' ? 'VLESS' : 'AWG'
+            : undefined}
           onLocationPress={openServerPicker}
           onPowerPress={handlePowerPress}
           onSettingsPress={() => {
@@ -108,15 +120,8 @@ export const HomeScreen = React.memo(function HomeScreen() {
             router.push('/(app)/settings');
           }}
           powerButtonDisabled={powerButtonDisabled}
-          pulseProgress={pulseProgress}
           selectionMode={serverSelectionMode}
         >
-          {Platform.OS === 'android' && areVpnPreferencesHydrated && transport === 'auto' ? (
-            <Text testID="home-saved-protocol" style={styles.vpnNoticeText}>Авто</Text>
-          ) : null}
-          {vpnStatus.state === 'connected' && Platform.OS === 'android' ? (
-            <Text testID="home-active-protocol" style={styles.vpnNoticeText}>Подключено: {vpnStatus.transport === 'vless' ? 'VLESS' : 'AmneziaWG'}</Text>
-          ) : null}
           <ServiceNotice />
           <MobileUpdateNoticeBanner onOpen={openUpdateCenter} />
           {trafficQuota && shouldShowHomeTrafficQuota(trafficQuota) ? <TrafficQuotaSummary quota={trafficQuota} /> : null}
@@ -174,9 +179,9 @@ export const HomeScreen = React.memo(function HomeScreen() {
 
 // The renewal notice must not push location/help controls outside a small
 // screen or a large-font viewport on any platform.
-function HomeBody({ children }: React.PropsWithChildren) {
+function HomeBody({ children, covered }: React.PropsWithChildren<{ covered: boolean }>) {
   return (
-    <ScrollView style={{flex: 1}} contentContainerStyle={{flexGrow: 1}} showsVerticalScrollIndicator={false}>
+    <ScrollView importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} style={{flex: 1}} contentContainerStyle={{flexGrow: 1}} showsVerticalScrollIndicator={false}>
       {children}
     </ScrollView>
   );

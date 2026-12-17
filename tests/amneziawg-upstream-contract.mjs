@@ -39,11 +39,11 @@ for (const checksum of [
 assert.ok(androidLocalGoPatch.includes('goruntime-boottime-over-monotonic.diff'));
 
 const routingToolchainPatch = read('patches/amnezia/amneziawg-android-routing-go126-toolchain.patch');
-assert.ok(routingToolchainPatch.includes('+GO_VERSION := 1.26.11'));
+assert.ok(routingToolchainPatch.includes('+GO_VERSION := 1.26.12'));
 for (const checksum of [
-  '394baae971332f2bc783d6e2004ae57101479bd3b06ed8209a3fe3570d4ce498',
-  'e3a42e67a7a8acf450ebada2b074c7ca863000ca514907b7185b45e8f5cdff57',
-  '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec',
+  '2fe7122cfcb50fd1e41e804402900c9ff142bd00aa9e4ffaa0de4f0340b0b5e6',
+  '8b4ad658d0e26c675a8ea1577dd19720e0abaa71d1b74745fb780e271889674d',
+  '625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f',
 ]) assert.ok(routingToolchainPatch.includes(checksum));
 
 // Execute only the actual local migration fragment on tiny isolated Makefiles.
@@ -55,6 +55,7 @@ const snapshot = (patch, side) => patch.split('\n')
 const baseMakefile = snapshot(routingToolchainPatch, '-');
 const currentMakefile = snapshot(routingToolchainPatch, '+');
 const previousMakefile = snapshot(securityUpdate, '-');
+const priorRoutingMakefile = snapshot(read('patches/amnezia/amneziawg-android-routing-go126-toolchain-previous.patch'), '+');
 const legacyMakefile = snapshot(read('patches/amnezia/amneziawg-android-routing-go126-toolchain-legacy.patch'), '+');
 const migrationFragment = android.slice(android.indexOf('toolchain_patch='), android.indexOf('build_patch='));
 assert.ok(migrationFragment.includes('toolchain_security_update='));
@@ -64,7 +65,7 @@ try {
   const makefile = join(checkout, 'tunnel/tools/libwg-go/Makefile');
   mkdirSync(dirname(makefile), { recursive: true });
   const prefix = '# unrelated upstream context\n'.repeat(20);
-  for (const initial of [baseMakefile, previousMakefile, legacyMakefile, currentMakefile]) {
+  for (const initial of [baseMakefile, previousMakefile, legacyMakefile, priorRoutingMakefile, currentMakefile]) {
     writeFileSync(makefile, prefix + initial);
     for (let pass = 0; pass < 2; pass++) {
       const result = spawnSync('bash', ['-euc', migrationFragment + '\ngit -C "$external_dir/amneziawg-android" apply "$toolchain_patch"'], {

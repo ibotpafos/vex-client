@@ -24,9 +24,23 @@ test('shorter app copy preserves all/selected modes and per-package callbacks', 
   assert.deepEqual(calls,['all','selected','fixture.app']);
 });
 
+test('long notices keep full warning accessible and reset on a new incident', () => {
+  let expanded;
+  const notice={title:'Статус VEX',message:'Доступ к локациям ограничен. '.repeat(6),unavailable:true};
+  const render=load('src/components/service-notice.tsx',{useServiceNotice:()=>({notice}),Pressable:'Pressable',useState:()=>[expanded,value=>{expanded=value}]}).ServiceNotice;
+  const toggle=()=>nodes(render()).find(n=>n.type==='Pressable').props;
+  assert.equal(toggle().accessibilityState.expanded,false);
+  assert.match(text(render()),/восстановление не подтверждено/);
+  toggle().onPress();
+  assert.equal(toggle().accessibilityState.expanded,true);
+  assert.ok(text(render()).includes(notice.message));
+  notice.message+='Новые данные.';
+  assert.equal(toggle().accessibilityState.expanded,false);
+});
+
 test('short service notices distinguish stale evidence from unknown status', () => {
   for(const [message,expected] of [['Работы',/восстановление не подтверждено/],[null,/Статус неизвестен/]]){
-    const tree=load('src/components/service-notice.tsx',{useServiceNotice:()=>({notice:{title:'Статус VEX',message,unavailable:true}})}).ServiceNotice();
+    const tree=load('src/components/service-notice.tsx',{useState:()=>[null,()=>{}],useServiceNotice:()=>({notice:{title:'Статус VEX',message,unavailable:true}})}).ServiceNotice();
     assert.equal(tree.props.accessibilityRole,'alert');assert.equal(tree.props.accessibilityLiveRegion,'polite');
     const copy=text(tree);assert.match(copy,expected);assert.ok(copy.length<=140,copy);
     if(message) assert.match(copy,/Работы/);
@@ -65,6 +79,7 @@ function nativePicker(busy=false) {
 
 test('native picker has one compact heading and preserves auto/manual callbacks', () => {
   const {tree,calls,row}=nativePicker();const copy=text(tree);
+  assert.notEqual(row('server-picker-country-fi').props.colors.containerColor,row('server-picker-auto').props.colors.containerColor);
   assert.doesNotMatch(copy,/Оставьте автовыбор|Локация/);assert.match(copy,/Серверы/);assert.match(copy,/8 мс/);
   row('server-picker-auto').props.modifiers.find(m=>m.onClick).onClick();
   row('server-picker-country-fi').props.modifiers.find(m=>m.onClick).onClick();

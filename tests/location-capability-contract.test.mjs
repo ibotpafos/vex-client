@@ -17,6 +17,14 @@ const wireLocation = (id) => ({
   id, country_code: 'DE', city: id, availability: 'available', status: 'healthy', healthy_nodes: 2,
 });
 
+test('automatic selection avoids degraded locations even with lower latency, retaining a last resort', () => {
+  const slow = location('slow', {status:' DEGRADED ', latencyMs:1});
+  for (const status of ['active','online','healthy']) {
+    assert.equal(chooseBestVpnLocation([slow,location('ready',{status,latencyMs:90})]).id,'ready');
+  }
+  assert.equal(chooseBestVpnLocation([slow]).id,'slow');
+});
+
 test('wire AWG3 capacity survives the domain projection, including explicit zero and legacy absence', () => {
   const catalog = normalizeLocationCatalog([
     { ...wireLocation('zero'), awg3_nodes: 0 },

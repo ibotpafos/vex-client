@@ -19,7 +19,7 @@ cannot supply a new hostname exception; unrecognized destinations follow the
 signed IP policy. Unknown/stale FakeIP addresses are rejected.
 
 The only built-in control exception is TCP/443 for the exact hosts
-`vexguard.app`, `www.vexguard.app`, `api.vexguard.app` and `api2.vexguard.app`
+`vexguard.app`, `www.vexguard.app` and `api.vexguard.app`
 through the same per-host identity, including missing/expired policy or stopped
 AWG transport. This does not grant subdomains or shared CDN IPs DIRECT access.
 Before VPN capture starts, these API hosts use ordinary system connectivity;
@@ -41,9 +41,9 @@ network restoration.
 
 Android/Apple SDK patches are additive to pinned AWG 3.1 sources. The shared Go
 module uses the existing MIT AWG NetTUN and Apache-2.0 gVisor implementation.
-Routing builds use Go 1.26.11 and `golang.org/x/net` v0.60.0, including the
-malformed DNS response, HTTP/2 and `GO-2026-6809` certificate validation security
-fixes. Android retains the upstream
+Routing builds use Go 1.26.12 and `golang.org/x/net` v0.64.0, including the
+malformed DNS response, certificate validation and HTTP/2 security fixes,
+including `GO-2026-7051` and `GO-2026-7052`. Android retains the upstream
 boottime runtime patch and verifies the bundled compiler archive SHA-256.
 `policy-signing-keys.json` contains public keys only. Key rotation must update
 all sealed engine builds together with the packaged signing keyring. SDK native

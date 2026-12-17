@@ -55,8 +55,14 @@ function violations(value, packageValue = packageConfig) {
     const commands = (job.steps ?? []).map(step => step.run ?? '').join('\n');
     if (/npm run (?:ota:|.*:publish|.*:deploy-release)|package-native-windows\.ps1|publish-native-windows\.ps1|-allowProvisioningUpdates/.test(commands)) failures.push(`no signing/publication: ${lane}`);
     if (lane === 'android' && /(?:^|\n)\s*sdkmanager\s/.test(commands)) failures.push('explicit Android SDK tool path');
-    if (['shared', 'android'].includes(lane) && !(job.steps ?? []).some(step => step.uses?.startsWith('actions/setup-go@') && step.with?.['go-version'] === '1.26.11')) failures.push(`pinned patched Go toolchain: ${lane}`);
+    if (['shared', 'android'].includes(lane) && !(job.steps ?? []).some(step => step.uses?.startsWith('actions/setup-go@') && step.with?.['go-version'] === '1.26.12')) failures.push(`pinned patched Go toolchain: ${lane}`);
     if (lane === 'android') {
+      const java = job.steps.find(step => step.uses?.startsWith('actions/setup-java@'));
+      if (java?.with?.cache !== 'gradle' || !java.with['cache-dependency-path']?.includes('package-lock.json')
+        || job.env?.VEX_LOCAL_RELEASE_CACHE_STRICT !== '0'
+        || !commands.includes('GRADLE_USER_HOME="$HOME/.gradle" npm run android:build:debug:fast')) {
+        failures.push('Android Gradle cache must match the build home and native dependency lock');
+      }
       const sdkIndex = job.steps.findIndex(step => step.name === 'Install locked Android build components');
       const buildIndex = job.steps.findIndex(step => step.run?.includes('npm run android:build:debug:fast'));
       const gradle = job.steps.filter(step => step.run?.includes(':app:testDebugUnitTest'));
@@ -67,7 +73,7 @@ function violations(value, packageValue = packageConfig) {
     if (lane === 'macos') {
       if (job.env?.DEVELOPER_DIR !== '/Applications/Xcode_26.6.app/Contents/Developer') failures.push('supported pinned Xcode toolchain');
       if (!(job.steps ?? []).some(step => step.uses === 'actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16'
-        && step.with?.['go-version'] === '1.26.11' && step.with?.cache === false)) failures.push('pinned iOS bridge Go toolchain');
+        && step.with?.['go-version'] === '1.26.12' && step.with?.cache === false)) failures.push('pinned iOS bridge Go toolchain');
       const ios = (job.steps ?? []).find(step => step.name === 'Build the canonical iOS simulator app without signing');
       if (ios?.run?.trim() !== 'bash scripts/test_ios_simulator_build.sh'
         || !(ios['timeout-minutes'] > 0 && ios['timeout-minutes'] <= 40)) failures.push('bounded canonical iOS app qualification');
@@ -110,6 +116,8 @@ if (failures.length) {
     value => { value.jobs.ios = structuredClone(value.jobs.macos); },
     value => { value.jobs.windows = structuredClone(value.jobs.macos); },
     value => { value.jobs.android['runs-on'] = 'ubuntu-latest-16-cores'; },
+    value => { delete value.jobs.android.steps.find(step => step.uses?.startsWith('actions/setup-java@')).with.cache; },
+    value => { value.jobs.android.env.VEX_LOCAL_RELEASE_CACHE_STRICT = '1'; },
     value => { value.jobs.macos['runs-on'] = 'macos-26-xlarge'; },
     value => { value.jobs.macos.env.DEVELOPER_DIR = '/Applications/Xcode_26.3.app/Contents/Developer'; },
     value => { value.jobs.macos.steps.find(step => step.uses?.startsWith('actions/setup-go@')).with['go-version'] = '1.25.x'; },

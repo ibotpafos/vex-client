@@ -150,6 +150,17 @@ test('AWG-only Auto uses one verified alternate location after traffic verificat
   assert.deepEqual(h.disconnectOptions.map(o=>o.releaseAntiLeak),[false]);
 });
 
+test('Auto avoids repeating a failed route after verified recovery, then retries after cooldown',async()=>{
+  let time=Date.now();
+  const h=harness({supportsVless:false,serverSelectionMode:'auto',now:()=>time,
+    nativeError:(_,id)=>id==='de'?new Error('VPN traffic verification timed out.'):null});
+  await h.flow.connectCurrentVpn();
+  h.drop();await h.flow.connectCurrentVpn();
+  assert.deepEqual(h.locations,['de','fi','fi']);
+  time+=120000;h.drop();await h.flow.connectCurrentVpn();
+  assert.deepEqual(h.locations.slice(-2),['de','fi']);
+});
+
 test('AWG-only Auto never changes a specifically requested location',async()=>{
   const error=new Error('VPN traffic verification timed out.');
   const h=harness({supportsVless:false,serverSelectionMode:'auto',nativeError:()=>error});
@@ -343,6 +354,7 @@ for(const [name,change] of [
   ['logged out',h=>h.render({session:null})],
   ['removed from catalog',h=>h.render({availableLocations:[qualifiedCatalog[0]]})],
   ['unavailable',h=>h.render({availableLocations:[qualifiedCatalog[0],{...qualifiedCatalog[1],availability:'unavailable'}]})],
+  ['degraded since last connection',h=>h.render({availableLocations:[qualifiedCatalog[0],{...qualifiedCatalog[1],status:'degraded'}]})],
   ['unhealthy',h=>h.render({availableLocations:[qualifiedCatalog[0],{...qualifiedCatalog[1],healthyNodes:0}]})],
   ['protocol changed',h=>h.render({transportPreference:'vless'})],
 ]) test(`unqualified location uses existing catalog policy: ${name}`,async()=>{

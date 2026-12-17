@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import YAML from 'yaml';
 
@@ -40,6 +41,12 @@ export function check(workflow) {
   assert.ok(sourceBinding.includes('git checkout --detach "$NATIVE_ROUTING_SOURCE_COMMIT"'));
   assert.ok(sourceBinding.includes('test "$(git rev-parse HEAD^{tree})" = "$NATIVE_ROUTING_SOURCE_TREE"'));
   const quality = job.steps.findIndex(step => step.run === 'npm run check');
+  const preparation = job.steps.findIndex(step => step.name === 'Install dependencies and run routing race tests');
+  assert.ok(preparation >= 0 && preparation < quality);
+  const prepare = job.steps[preparation];
+  assert.ok(!prepare['continue-on-error']);
+  assert.match(prepare.run, /\(cd native-routing && go test -race \.\/\.\.\.\) &/);
+  assert.match(prepare.run, /npm ci/);
   const signing = job.steps.findIndex(step => step.env?.ANDROID_RELEASE_KEYSTORE_BASE64);
   assert.ok(quality >= 0 && signing > quality);
   assert.ok(job.steps.findIndex(step => step.id === 'source') < job.steps.findIndex(step => step.env?.KEYSTORE_PRESENT));
@@ -51,11 +58,12 @@ export function check(workflow) {
       assert.equal(step.with.ref, undefined);
     }
   }
-  assert.equal(job.steps.find(step => step.uses?.startsWith('actions/setup-go@')).with['go-version'], '1.26.11');
+  assert.equal(job.steps.find(step => step.uses?.startsWith('actions/setup-go@')).with['go-version'], '1.26.12');
   const build = job.steps[signing].run;
   assert.ok(build.includes('verify_android_signing_secret.sh cc569dfaa4c2c82379669b7c13606eb268cc3eba90a9c88e20a2d4500daf8470'));
-  assert.ok(build.includes(':app:testDebugUnitTest'));
-  assert.ok(build.includes('npm run android:release'));
+  assert.match(build, /^npm run android:release -- :app:testDebugUnitTest --no-daemon$/m);
+  assert.ok(!build.includes('./gradlew'));
+  assert.ok(!job.steps[signing]['continue-on-error']);
   assert.ok(build.includes("trap 'rm -f \"$VEX_UPLOAD_STORE_FILE\"' EXIT"));
   assert.equal(job.steps.at(-1).if, 'always()');
   const source = JSON.stringify(workflow);
@@ -66,6 +74,16 @@ export function check(workflow) {
 
 const workflow = YAML.parse(fs.readFileSync(process.argv[2] || '.github/workflows/android-sign-candidate.yml', 'utf8'));
 check(workflow);
+const prepare = workflow.jobs.release.steps.find(step => step.name === 'Install dependencies and run routing race tests');
+for (const failing of ['none', 'go', 'npm']) {
+  const result = spawnSync('bash', ['-c', `
+    go() { echo go; [[ "$1 $2 $3" == "test -race ./..." && "$FAIL" != go ]]; }
+    npm() { echo npm; [[ "$1" == ci && "$FAIL" != npm ]]; }
+    ${prepare.run}
+  `], { encoding: 'utf8', env: { FAIL: failing } });
+  assert.deepEqual(result.stdout.trim().split('\n').sort(), ['go', 'npm']);
+  assert.equal(result.status, failing === 'none' ? 0 : 1, result.stderr);
+}
 let negativeFixtures = 0;
 for (const mutate of [
   w => w.on.push = {},
@@ -83,6 +101,7 @@ for (const mutate of [
   w => w.permissions.contents = 'write',
   w => w.jobs.release.env.ANDROID_RELEASE_KEYSTORE_BASE64 = '${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}',
   w => w.jobs.release.steps.find(step => step.run === 'npm run check').run = 'true',
+  w => { const step = w.jobs.release.steps.find(s => s.env?.ANDROID_RELEASE_KEYSTORE_BASE64); step.run = step.run.replace(':app:testDebugUnitTest', ''); },
   w => w.jobs.release.env.ANDROID_RELEASE_ABIS = 'arm64-v8a',
   w => w.jobs.release.steps[0].with.ref = '${{ inputs.ref }}',
 ]) {

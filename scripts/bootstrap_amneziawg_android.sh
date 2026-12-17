@@ -96,12 +96,12 @@ if git -C "${external_dir}/amneziawg-android" apply --check "${toolchain_securit
   git -C "${external_dir}/amneziawg-android" apply "${toolchain_security_update}"
 fi
 legacy_toolchain_patch="${root_dir}/patches/amnezia/amneziawg-android-routing-go126-toolchain-legacy.patch"
-if git -C "${external_dir}/amneziawg-android" apply --reverse --check "${toolchain_patch}" >/dev/null 2>&1; then
-  git -C "${external_dir}/amneziawg-android" apply --reverse "${toolchain_patch}"
-fi
-if git -C "${external_dir}/amneziawg-android" apply --reverse --check "${legacy_toolchain_patch}" >/dev/null 2>&1; then
-  git -C "${external_dir}/amneziawg-android" apply --reverse "${legacy_toolchain_patch}"
-fi
+previous_toolchain_patch="${root_dir}/patches/amnezia/amneziawg-android-routing-go126-toolchain-previous.patch"
+for installed_toolchain_patch in "${toolchain_patch}" "${previous_toolchain_patch}" "${legacy_toolchain_patch}"; do
+  if git -C "${external_dir}/amneziawg-android" apply --reverse --check "${installed_toolchain_patch}" >/dev/null 2>&1; then
+    git -C "${external_dir}/amneziawg-android" apply --reverse "${installed_toolchain_patch}"
+  fi
+done
 build_patch="${root_dir}/patches/amnezia/amneziawg-android-routing-build.patch"
 if git -C "${external_dir}/amneziawg-android" apply --reverse --check "${build_patch}" >/dev/null 2>&1; then
   git -C "${external_dir}/amneziawg-android" apply --reverse "${build_patch}"

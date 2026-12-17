@@ -14,7 +14,7 @@ $workflow = Get-Content -LiteralPath (Join-Path $repo '.github/workflows/native-
 $match = [regex]::Match($workflow, '(?s)- name: Admit only the exact successful signed main candidate.*?        run: \|\r?\n(?<body>.*?)(?=      - name:)')
 Assert $match.Success 'The real workflow admission script was not found.'
 $admission = [scriptblock]::Create(($match.Groups['body'].Value -replace '(?m)^          ', ''))
-$names = @('GH_TOKEN','RELEASE_RUN_ID','RELEASE_SOURCE_COMMIT','RELEASE_VERSION','QA_PAYLOAD_SHA256','PROTOCOL_PROBE',
+$names = @('GH_TOKEN','RELEASE_RUN_ID','RELEASE_SOURCE_COMMIT','RELEASE_VERSION',
     'EXPECTED_ARTIFACT_ID','EXPECTED_ARTIFACT_DIGEST','EXPECTED_ROOT_SHA256','EXPECTED_LEAF_SHA256',
     'VEX_WINDOWS_TEST_ROOT_SHA256','VEX_WINDOWS_TEST_CERT_SHA256','GITHUB_OUTPUT','GITHUB_ENV')
 $saved = @{}; foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
@@ -29,7 +29,7 @@ $dispatched = @{ expected_artifact_id='87654'; expected_artifact_digest=('sha256
 function Reset-Observation {
     $script:artifact = $script:originalArtifact | ConvertFrom-Json
     $env:GH_TOKEN='inert-test-token'; $env:RELEASE_RUN_ID='54321'; $env:RELEASE_SOURCE_COMMIT=('b' * 40)
-    $env:RELEASE_VERSION='0.1.76.0'; $env:QA_PAYLOAD_SHA256=''; $env:PROTOCOL_PROBE='true'
+    $env:RELEASE_VERSION='0.1.76.0'
     foreach ($key in $dispatched.Keys) { [Environment]::SetEnvironmentVariable($key.ToUpperInvariant(), $dispatched[$key]) }
     $env:VEX_WINDOWS_TEST_ROOT_SHA256=$dispatched.expected_root_sha256
     $env:VEX_WINDOWS_TEST_CERT_SHA256=$dispatched.expected_leaf_sha256
@@ -58,7 +58,7 @@ try {
         $mapping = $key.ToUpperInvariant() + ': ${{ inputs.' + $key + ' }}'
         Assert ($workflow.Contains($mapping)) 'A dispatch expectation is not wired into actual workflow admission.'
     }
-    Assert ($workflow.Contains('skip-decompress: ${{ inputs.protocol_probe }}')) 'Probes must hash the raw ZIP before extraction.'
+    Assert ($workflow.Contains('skip-decompress: true')) 'Probes must hash the raw ZIP before extraction.'
     Assert ($workflow.IndexOf('Expand-ExpectedProtocolProbeArtifact') -lt $workflow.IndexOf('- name: Prepare the pinned public beta authority')) 'Exact-byte verification must precede trust installation.'
     Assert ($workflow.Contains('-ExpectedDigest $env:EXPECTED_ARTIFACT_DIGEST')) 'Extraction must consume the dispatch digest.'
     Assert ($workflow.Contains('artifact-ids: ${{ steps.candidate.outputs.artifact_id }}')) 'Download must use the admitted exact ID.'
@@ -80,14 +80,6 @@ try {
         Reset-Observation; & $change; Assert-Rejected { & $admission }
         Assert ((Get-Item $env:GITHUB_OUTPUT).Length -eq 0 -and (Get-Item $env:GITHUB_ENV).Length -eq 0) 'Failed admission emitted a download ID or trust pins.'
     }
-    # Legacy ordinary QA still accepts its existing inputs and never inherits
-    # the probe-only expectation requirement or overrides its configured pins.
-    Reset-Observation; $env:PROTOCOL_PROBE='false'; $env:QA_PAYLOAD_SHA256=('d' * 64)
-    foreach ($key in $dispatched.Keys) { [Environment]::SetEnvironmentVariable($key.ToUpperInvariant(), '') }
-    & $admission
-    Assert ((Get-Content $env:GITHUB_OUTPUT -Raw).Trim() -ceq 'artifact_id=87654') 'Ordinary QA contract changed.'
-    Assert ((Get-Item $env:GITHUB_ENV).Length -eq 0) 'Ordinary QA unexpectedly replaced trust pins.'
-
     $download = Join-Path $root 'download'; $null = New-Item -ItemType Directory -Path $download
     $zip = Join-Path $download 'candidate.zip'; $payload = Join-Path $root 'source'; $null = New-Item -ItemType Directory -Path $payload
     [IO.File]::WriteAllText((Join-Path $payload 'proof.txt'), 'confirmed bytes')
@@ -104,7 +96,7 @@ try {
     $refused = Join-Path $root 'refused'
     Assert-Rejected { Expand-ExpectedProtocolProbeArtifact -ArchiveDirectory $download -DestinationDirectory $refused -ExpectedDigest $expected }
     Assert (-not (Test-Path -LiteralPath $refused)) 'Unconfirmed bytes were extracted before digest validation.'
-    Write-Host 'Protocol probe candidate contracts passed: actual admission, post-dispatch artifact/pin drift, exact ZIP bytes and legacy QA.'
+    Write-Host 'Protocol probe candidate contracts passed: actual admission, post-dispatch artifact/pin drift and exact ZIP bytes.'
 } finally {
     Set-Location $location
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }

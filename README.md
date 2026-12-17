@@ -102,10 +102,11 @@ macOS and Android can build on this macOS workstation.
 
 ```bash
 npm ci
-npm run typecheck
-npm run test:unit
-npm run lint
+npm run check          # parallel unit groups (VEX_UNIT_WORKERS=4), typecheck, lint
+npm run test:unit:all  # all unit test groups
 ```
+
+Android production release `1.0.97+` runs on Expo SDK 58 with AmneziaWG 3.1 and VLESS XHTTP (`MTU 1500`), OTA updates via `updates.vexguard.app`, and fast `:vless` switching (`doomedPids` guard + TCP/443 ping fallback for Android <10).
 
 Native macOS release:
 

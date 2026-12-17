@@ -12,7 +12,7 @@ No dependency-cache upload is configured. Standard public-repository runner
 compute is free; larger runners and storage exceeding the applicable quota
 are not covered by that statement.
 
-- Shared: unit/upstream contracts, TypeScript, ESLint, CI contract negative
+- Shared: unit/upstream contracts (parallelized via `VEX_UNIT_WORKERS=4` in `npm run check`), TypeScript, ESLint, CI contract negative
   fixtures, pinned/checksummed actionlint and production web export.
 - Android: JDK 17, Go 1.25.x (module inspection) plus bundled Go 1.25.14
   with official checksums and the existing Android boottime runtime patch, SDK 36,
@@ -30,6 +30,6 @@ No production deployment or release is triggered by these checks.
 References:
 - https://docs.github.com/en/actions/reference/runners/github-hosted-runners
 - https://docs.github.com/en/billing/concepts/product-billing/github-actions
-- https://docs.expo.dev/versions/v57.0.0/
+- https://docs.expo.dev/versions/v58.0.0/
 - https://github.com/rhysd/actionlint/releases/tag/v1.7.12
 - https://eemeli.org/yaml/

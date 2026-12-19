@@ -89,7 +89,7 @@ export async function waitForVerifiedVpnConnection(
       && latestStatus.dataPlaneGeneration === options.expectedDataPlaneGeneration
       && latestStatus.verificationReason === 'handshake_pending'
       && latestStatus.latestHandshakeEpochMillis === 0 && now() - startedAt >= 6500) {
-      throw new Error(timeoutMessage);
+      throw new VpnVerificationTimeoutError(timeoutMessage);
     }
   }
 

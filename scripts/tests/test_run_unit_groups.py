@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import shlex
@@ -30,7 +31,8 @@ subprocess.Popen.communicate = communicate
 runpy.run_path(sys.argv[1], run_name='__main__')
 '''
                 command = [sys.executable, '-c', bootstrap, str(RUNNER)]
-            result = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=10)
+            env = {**os.environ, 'VEX_UNIT_WORKERS': '1'}
+            result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True, timeout=10)
             self.assertTrue((root / '.test-results/unit/results.json').exists(), result.stderr)
             rows = json.loads((root / '.test-results/unit/results.json').read_text())
             logs = [(root / '.test-results/unit' / row['stdout']).read_text() for row in rows]

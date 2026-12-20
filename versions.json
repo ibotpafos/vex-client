@@ -1,10 +1,10 @@
 {
   "android": {
-    "version": "1.0.97",
+    "version": "1.0.98",
     "build": 1,
     "min_supported_build": 1002930,
     "is_required": false,
-    "release_notes": "Ускорено подключение и переключение серверов по VLESS, повышен MTU для максимальной скорости, исправлен замер пинга и снижена фоновая нагрузка на батарею.",
+    "release_notes": "Обновлён libXray до v26.11.9 для лучшей устойчивости при блокировках и добавлен быстрый авто-переход на резервный VLESS в той же локации при сбое подключения.",
     "core_version": "0.1.0",
     "config_schema_version": 1,
     "min_config_schema_version": 1,

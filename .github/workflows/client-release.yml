@@ -143,14 +143,14 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
-            ${{ github.workspace }}/.ci-cache/gradle/caches
-            ${{ github.workspace }}/.ci-cache/gradle/wrapper
+            ${{ github.workspace }}/.ci-cache/gradle-user-home/caches
+            ${{ github.workspace }}/.ci-cache/gradle-user-home/wrapper
             ${{ github.workspace }}/.ci-cache/go-build
             ${{ github.workspace }}/.ci-cache/go-mod
-            android/app/.cxx
-          key: android-release-v1-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'package-lock.json', 'scripts/bootstrap_amneziawg_android.sh') }}
+            ${{ github.workspace }}/.ci-cache/android-app-cxx
+          key: android-release-v2-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'package-lock.json', 'scripts/bootstrap_amneziawg_android.sh') }}
           restore-keys: |
-            android-release-v1-
+            android-release-v2-
       - name: Build and verify signer
         env:
           ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}

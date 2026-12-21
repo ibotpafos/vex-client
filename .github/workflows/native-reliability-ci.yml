@@ -143,10 +143,10 @@ jobs:
           path: |
             ${{ github.workspace }}/.ci-cache/go-build
             ${{ github.workspace }}/.ci-cache/go-mod
-            android/app/.cxx
-          key: android-ci-native-v1-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'package-lock.json', 'scripts/bootstrap_amneziawg_android.sh') }}
+            ${{ github.workspace }}/.ci-cache/android-app-cxx
+          key: android-ci-native-v2-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties', 'package-lock.json', 'scripts/bootstrap_amneziawg_android.sh') }}
           restore-keys: |
-            android-ci-native-v1-
+            android-ci-native-v2-
       - run: npm ci
       - name: Install locked Android build components
         run: |

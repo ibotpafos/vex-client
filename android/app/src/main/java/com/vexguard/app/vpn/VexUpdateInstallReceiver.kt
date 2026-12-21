@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
+import androidx.core.content.FileProvider
 import java.io.File
 
 internal enum class UpdateInstallOutcome {
@@ -48,8 +49,32 @@ class VexUpdateInstallReceiver : BroadcastReceiver() {
         Log.i(TAG, "Android APK update cancelled by user.")
       }
       UpdateInstallOutcome.FAILED -> {
-        Log.w(TAG, "Android APK update failed (status=$status, message=${message ?: "unknown"}).")
+        Log.w(TAG, "Android APK update failed (status=$status, message=${message ?: "unknown"}); falling back to system installer.")
+        fallbackToSystemInstaller(context, intent.getStringExtra(EXTRA_APK_PATH))
       }
+    }
+  }
+
+  private fun fallbackToSystemInstaller(context: Context, path: String?) {
+    if (path.isNullOrBlank()) return
+    try {
+      val file = File(path)
+      if (!file.exists() || file.length() <= 0L) return
+      val uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file,
+      )
+      val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      if (fallbackIntent.resolveActivity(context.packageManager) != null) {
+        context.startActivity(fallbackIntent)
+      }
+    } catch (error: Throwable) {
+      Log.e(TAG, "Fallback system installer launch failed: ${error.message}", error)
     }
   }
 

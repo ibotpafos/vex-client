@@ -619,12 +619,18 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
     scope.launch {
       try {
         val file = File(filePath)
-        if (!file.exists() || file.length() <= 0L) {
+        val existsAndValid = withContext(Dispatchers.IO) {
+          if (!file.exists() || file.length() <= 0L) {
+            return@withContext false
+          }
+          verifyDownloadedApkIdentity(file, checksumVerified = hasVerifiedChecksumSidecar(file))
+          true
+        }
+        if (!existsAndValid) {
           promise.reject("UPDATE_APK_NOT_FOUND", "Downloaded APK was not found.")
           return@launch
         }
 
-        verifyDownloadedApkIdentity(file, checksumVerified = hasVerifiedChecksumSidecar(file))
         if (!canRequestPackageInstalls()) {
           rememberPendingUpdateApk(file)
           openUnknownSourcesSettings()
@@ -666,16 +672,18 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
     val file = File(filePath)
     scope.launch {
       try {
-        if (!file.exists() || file.length() <= 0L) {
-          clearPendingUpdateApk()
-          return@launch
-        }
-        verifyDownloadedApkIdentity(file, checksumVerified = hasVerifiedChecksumSidecar(file))
-        withContext(Dispatchers.IO) {
+        val started = withContext(Dispatchers.IO) {
+          if (!file.exists() || file.length() <= 0L) {
+            return@withContext false
+          }
+          verifyDownloadedApkIdentity(file, checksumVerified = hasVerifiedChecksumSidecar(file))
           openPackageInstaller(file)
+          true
         }
         clearPendingUpdateApk()
-        Log.i(TAG, "Resumed pending Android APK installation after permission grant.")
+        if (started) {
+          Log.i(TAG, "Resumed pending Android APK installation after permission grant.")
+        }
       } catch (error: Throwable) {
         clearPendingUpdateApk()
         Log.e(TAG, "Pending Android APK installation could not be resumed: ${error.message}", error)

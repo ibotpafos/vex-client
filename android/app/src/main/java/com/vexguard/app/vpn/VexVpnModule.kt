@@ -2,8 +2,10 @@ package com.vexguard.app.vpn
 
 import android.Manifest
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.graphics.Bitmap
@@ -614,26 +616,36 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
 
   @ReactMethod
   fun installUpdateApk(filePath: String, promise: Promise) {
-    try {
-      val file = File(filePath)
-      if (!file.exists() || file.length() <= 0L) {
-        promise.reject("UPDATE_APK_NOT_FOUND", "Downloaded APK was not found.")
-        return
-      }
+    scope.launch {
+      try {
+        val file = File(filePath)
+        val existsAndValid = withContext(Dispatchers.IO) {
+          if (!file.exists() || file.length() <= 0L) {
+            return@withContext false
+          }
+          verifyDownloadedApkIdentity(file, checksumVerified = hasVerifiedChecksumSidecar(file))
+          true
+        }
+        if (!existsAndValid) {
+          promise.reject("UPDATE_APK_NOT_FOUND", "Downloaded APK was not found.")
+          return@launch
+        }
 
-      verifyDownloadedApkIdentity(file, checksumVerified = hasVerifiedChecksumSidecar(file))
-      if (!canRequestPackageInstalls()) {
-        rememberPendingUpdateApk(file)
-        openUnknownSourcesSettings()
-        promise.resolve(updateInstallResult("install_permission_required"))
-        return
-      }
+        if (!canRequestPackageInstalls()) {
+          rememberPendingUpdateApk(file)
+          openUnknownSourcesSettings()
+          promise.resolve(updateInstallResult("install_permission_required"))
+          return@launch
+        }
 
-      openPackageInstaller(file)
-      clearPendingUpdateApk()
-      promise.resolve(updateInstallResult("installer_started"))
-    } catch (error: Throwable) {
-      promise.reject("UPDATE_INSTALL_FAILED", error.message ?: "Не удалось открыть установщик APK.", error)
+        withContext(Dispatchers.IO) {
+          openPackageInstaller(file)
+        }
+        clearPendingUpdateApk()
+        promise.resolve(updateInstallResult("installer_started"))
+      } catch (error: Throwable) {
+        promise.reject("UPDATE_INSTALL_FAILED", error.message ?: "Не удалось открыть установщик APK.", error)
+      }
     }
   }
 
@@ -658,18 +670,24 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
     }
     val filePath = updatePreferences().getString(PENDING_UPDATE_APK_PATH, null) ?: return
     val file = File(filePath)
-    try {
-      if (!file.exists() || file.length() <= 0L) {
+    scope.launch {
+      try {
+        val started = withContext(Dispatchers.IO) {
+          if (!file.exists() || file.length() <= 0L) {
+            return@withContext false
+          }
+          verifyDownloadedApkIdentity(file, checksumVerified = hasVerifiedChecksumSidecar(file))
+          openPackageInstaller(file)
+          true
+        }
         clearPendingUpdateApk()
-        return
+        if (started) {
+          Log.i(TAG, "Resumed pending Android APK installation after permission grant.")
+        }
+      } catch (error: Throwable) {
+        clearPendingUpdateApk()
+        Log.e(TAG, "Pending Android APK installation could not be resumed: ${error.message}", error)
       }
-      verifyDownloadedApkIdentity(file, checksumVerified = hasVerifiedChecksumSidecar(file))
-      openPackageInstaller(file)
-      clearPendingUpdateApk()
-      Log.i(TAG, "Resumed pending Android APK installation after permission grant.")
-    } catch (error: Throwable) {
-      clearPendingUpdateApk()
-      Log.e(TAG, "Pending Android APK installation could not be resumed: ${error.message}", error)
     }
   }
 
@@ -1060,6 +1078,65 @@ class VexVpnModule(private val reactContext: ReactApplicationContext) : ReactCon
   }
 
   private fun openPackageInstaller(file: File) {
+    try {
+      commitPackageInstallerSession(file)
+    } catch (error: Throwable) {
+      Log.w(TAG, "PackageInstaller session failed, falling back to ACTION_VIEW: ${error.message}")
+      openLegacyPackageInstaller(file)
+    }
+  }
+
+  private fun commitPackageInstallerSession(file: File) {
+    val packageInstaller = reactContext.packageManager.packageInstaller
+    val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+      setAppPackageName(reactContext.packageName)
+      setSize(file.length())
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        setInstallReason(PackageManager.INSTALL_REASON_USER)
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        setRequestUpdateOwnership(true)
+      }
+    }
+
+    val sessionId = packageInstaller.createSession(params)
+    var committed = false
+    try {
+      packageInstaller.openSession(sessionId).use { session ->
+        session.openWrite("vex-update.apk", 0L, file.length()).use { out ->
+          file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+              val read = input.read(buffer)
+              if (read < 0) break
+              out.write(buffer, 0, read)
+            }
+          }
+          session.fsync(out)
+        }
+        val callbackIntent = Intent(reactContext, VexUpdateInstallReceiver::class.java).apply {
+          putExtra(VexUpdateInstallReceiver.EXTRA_APK_PATH, file.absolutePath)
+        }
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        } else {
+          PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val statusIntent = PendingIntent.getBroadcast(reactContext, sessionId, callbackIntent, flags)
+        session.commit(statusIntent.intentSender)
+        committed = true
+      }
+    } finally {
+      if (!committed) {
+        runCatching { packageInstaller.abandonSession(sessionId) }
+      }
+    }
+  }
+
+  private fun openLegacyPackageInstaller(file: File) {
     val uri = FileProvider.getUriForFile(
       reactContext,
       "${reactContext.packageName}.fileprovider",
